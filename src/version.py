@@ -29,7 +29,7 @@
 MAIN_VERSION=2
 VERSION_DATE="2026.08.23"
 
-VERSION_FILE='version.txt'
+from common import VERSION_FILE
 
 ##############################################################
 import datetime

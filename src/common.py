@@ -35,6 +35,8 @@ from stat import FILE_ATTRIBUTE_HIDDEN as stat_FILE_ATTRIBUTE_HIDDEN
 import sys
 from time import sleep, perf_counter,time,strftime,localtime,mktime
 
+VERSION_FILE = 'version.txt'
+
 windows = bool(os_name=='nt')
 
 def is_hidden_win(filepath):
@@ -87,11 +89,18 @@ def localtime_catched(t):
 
 def get_ver_timestamp():
     try:
-        timestamp=pathlib_Path(path_join(dirname(__file__),VERSION_FILE)).read_text(encoding='ASCII').strip()
+        module_dir = dirname(__file__)
+        version_paths = (
+            pathlib_Path(path_join(module_dir, VERSION_FILE)),
+            pathlib_Path(path_join(dirname(module_dir), VERSION_FILE)),
+        )
+        for version_path in version_paths:
+            if version_path.is_file():
+                return version_path.read_text(encoding='ASCII').strip()
+        return ''
     except Exception as e_ver:
         print(e_ver)
-        timestamp=''
-    return timestamp
+        return ''
 
 def bytes_to_str(num):
     if num < 1024:

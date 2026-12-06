@@ -28,12 +28,11 @@
 
 import sys
 
-from os.path import dirname,join as path_join,exists as path_exists
 from os import name as os_name,remove
+from os.path import exists as path_exists
 
 from gc import disable as gc_disable
 
-from pathlib import Path as pathlib_Path
 from argparse import ArgumentParser,RawTextHelpFormatter
 
 from time import sleep,perf_counter,time
@@ -51,17 +50,7 @@ from collections import deque
 
 from core import *
 
-VERSION_FILE='version.txt'
-
 sys.stdout.reconfigure(encoding='utf-8')
-
-def get_ver_timestamp():
-    try:
-        timestamp=pathlib_Path(path_join(dirname(__file__),VERSION_FILE)).read_text(encoding='ASCII').strip()
-    except Exception as e_ver:
-        print(e_ver)
-        timestamp=''
-    return timestamp
 
 def parse_args(ver):
     parser = ArgumentParser(

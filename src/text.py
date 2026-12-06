@@ -1103,14 +1103,6 @@ class LANGUAGES:
             'it': 'Apri il registro corrente',
             'fr': 'Ouvrir le journal actuel',
         },
-        'Open homepage': {
-            'pl': 'Otwórz stronę domową',
-            'es': 'Abrir página de inicio',
-            'ru': 'Открыть домашнюю страницу',
-            'de': 'Startseite öffnen',
-            'it': 'Apri la pagina iniziale',
-            'fr': 'Ouvrir la page d\'accueil',
-        },
         'Open logs directory': {
             'pl': 'Otwórz katalog z logami',
             'es': 'Abrir directorio de registros',
