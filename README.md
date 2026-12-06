@@ -2,77 +2,90 @@
 
 A cross-platform GUI file cataloging program with extensive customization options to suit user preferences. Highly optimized for multi-core parallel search speed, data integrity, and repository portability.
 
-## Features:
-The primary purpose of this software is to enable users to catalog their files, especially on removable media such as memory cards and portable drives. It allows user to add metadata, referred to here as **custom data**, and later search the created records with multiple criteria. **Custom data** consists of textual information acquired through the execution of user-chosen commands or scripts. **Custom data** may include any text data customized to meet the user's requirements, restricted only by the available memory and the software accessible for data retrieval. The retrieved data is stored in a newly created database record and can be utilized for search or verification purposes. **Librer**  allows you to search files using regular expressions, glob expressions and **fuzzy matching** on both filenames and **custom data**. Created data records can be exported and imported to share data with others or for backup purposes.
+> **Prerelease:** This version is still under active development. Features and record formats may change. Keep a separate backup of your records before upgrading or migrating them.
 
-💥 New: Importing "Cathy" .caf database file
-(thanks to available [source code](https://github.com/binsento42/Cathy))
+## Features
 
-💥 New: Importing "VVV" (Virtual Volumes View) .csv data file
+- Scan a selected directory tree and save it as an independent `.dat` record.
+- Optionally collect **custom data** by running configured commands or scripts on matching files.
+- Import and export records, and import catalogs from **Cathy** (`.caf`), **VVV** (CSV), and **Where Is It?** (XML).
+- Search file names and custom data with regular expressions, glob patterns, or fuzzy matching.
 
-## Screenshots:
+## Screenshots
 
-#### Main window, new record creation dialog and running **custom data** extraction:
+#### Main window, new record creation dialog, and **custom data** extraction in progress
 ![](info/scanning.png)
 
-#### Search dialog:
+#### Search dialog
 ![](info/search.png)
 
-#### Context menu:
+#### Context menu
 ![](info/menu.png)
 
-## [Download](https://github.com/PJDude/librer/releases) ##
-Portable executable packages created with [PyInstaller](https://pyinstaller.org/en/stable) for **Linux** and **Windows** can be downloaded from the [Releases](https://github.com/PJDude/librer/releases) site. At the same time, separate builds are created with the [Nuitka](https://github.com/Nuitka/Nuitka) compiler.
+## [Download](https://github.com/PJDude/librer/releases)
+Portable executable packages for **Linux** and **Windows**, built with [PyInstaller](https://pyinstaller.org/en/stable), are available on the [Releases](https://github.com/PJDude/librer/releases) page. Builds made with the [Nuitka](https://github.com/Nuitka/Nuitka) compiler are also available.
 
-## [Review on MAJORGEEKS](https://www.majorgeeks.com/files/details/librer.html) ##
+## [Review on MajorGeeks](https://www.majorgeeks.com/files/details/librer.html)
 
-## [Review on SOFTPEDIA](https://www.softpedia.com/get/Others/File-CD-DVD-Catalog/Librer.shtml) ##
+## [Review on Softpedia](https://www.softpedia.com/get/Others/File-CD-DVD-Catalog/Librer.shtml)
 
 
 ## News in version 2.x
-- data format improved and immune to uncontrolled code injection and execution (mainly pickle replaced by msgpack)
-- initial flatpak linux installer (with some limitations)
+- The record file format rewritten from scratch, replacing most uses of pickle with MessagePack. This avoids pickle's code-execution behavior when loading serialized data.
+
+    Backward compatibility with the legacy data format is maintained. Importing legacy records is recommended.
+- An initial Flatpak installer for Linux was added, with some limitations.
+
+## Migrating records from an older installation
+
+For this prerelease, the suggested migration method is to import all existing records into the new installation:
+
+1. Make a backup of the old installation's `data` directory, which contains its `.dat` records.
+2. Start the new Librer version and choose **File → Import record…**.
+3. In the file picker, open the old `data` directory and select all the `.dat` record files. The picker supports selecting multiple files at once.
+4. Let the import finish, then check that the expected records appear in the new installation.
 
 ## Guidelines for crafting Custom Data Extractors
-Custom data extractor is a command that can be invoked with a single parameter - the full path to a specific file from which data is extracted. The command should provide the expected data in any textual format to the standard output (stdout). CDE can be an executable file (e.g., 7z, zip, ffmpeg, md5sum etc.) or an executable shell script (extract.sh, extract.bat etc.). The conditions it should meet are reasonably short execution time and reasonably limited information output. The criteria allowing the execution of a particular **Custom data extractor** include the glob expression (on file name) and the file size range.
+Custom data extractor (CDE) is a command invoked with the full path to a file as an argument. It should write the desired text to standard output (`stdout`). A CDE can be an executable (e.g., 7-Zip, zip, FFmpeg, or md5sum) or a shell script (e.g., `extract.sh` or `extract.bat`). It should run in a reasonable amount of time and produce a manageable amount of output. CDE rules can select files by glob pattern and file-size range.
 
-### [Custom Data Extractor - Tutorial](./info/tutorial.md) ##
+### [Custom Data Extractor Tutorial](./info/tutorial.md)
 
 ### Examples of software suitable for creating Custom Data Extractors:
 
-[7-zip](https://www.7-zip.org/) -  lists the contents of the most popular archives, etc.
+[7-Zip](https://www.7-zip.org/) - lists the contents of many popular archive formats.
 
-[exiftool](https://exiftool.sourceforge.net/) - get exif data from images like *.jpg, info on executables, and many more
+[ExifTool](https://exiftool.sourceforge.net/) - extracts metadata from images, executables, and many other file types.
 
-[ffprobe](https://ffmpeg.org/ffprobe.html), [MediaInfo](https://mediaarea.net/en/MediaInfo) - both get tags and other metadata from multimedia files like mp3, mp4, mkv, etc.
+[FFprobe](https://ffmpeg.org/ffprobe.html) and [MediaInfo](https://mediaarea.net/en/MediaInfo) - extract tags and other metadata from multimedia files such as MP3, MP4, and MKV.
 
-system shell basic commands like: [type](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/type), [more](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/more), [cat](https://linuxize.com/post/linux-cat-command/)
+Basic shell commands such as [type](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/type), [more](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/more), and [cat](https://linuxize.com/post/linux-cat-command/).
 
-## Usage tips:
-- do not put any destructive actions in your Custom Data Extractor scripts
-- try to keep as little custom data as possible, to speed up scanning and searching records and keep record files small
-- if general purpose and generally available tools produce too much and not needed text data, write a wrapper script (*.sh, *bat) executing specific tool and post-process retrieved data.
-- You don't have to use Custom Data if you don't need to. Only the file system will be cataloged.
+## Usage tips
+- Avoid destructive actions in custom data extractor scripts.
+- Keep collected custom data concise to speed up scanning and searching and to reduce record size.
+- If a general-purpose tool produces unnecessary output, use a wrapper script (`.sh` or `.bat`) to filter it.
+- Custom data is optional; Librer can catalog the file system without it.
 
-## Supported platforms:
+## Supported platforms
 - Linux
-- Windows (10,11)
+- Windows 10 and 11
 
 ## Portability
-**librer** writes log files, configuration and record files in runtime. Default location for these files is **logs** and **data** subfolders of **librer** main directory.
+**Librer** writes log files, configuration, and records at runtime. By default, these are stored in the `logs` and `data` subfolders beside the application. Flatpak builds use the user's XDG data directory.
 
-## [Importing data from "Where Is It?"](./info/wii_import.md) ##
+## [Importing data from "Where Is It?"](./info/wii_import.md)
 
-## Importing data from "Cathy" ##
+## Importing data from "Cathy"
 Simply use the action from the File menu.
 
-## Importing data from "VVV" (Virtual Volumes View) ##
+## Importing data from "VVV" (Virtual Volumes View)
 Simply use the action from the File menu. Make sure the CSV data file is exported from VVV using the pipe (|) separator and without including headers.
 
 ## Technical information
-Record in librer is the result of a single scan operation and is shown as one of many top nodes in the main tree window. Contains a directory tree with collected custom data. It is stored as a single .dat file in librer database directory. Its internal format is optimized for security, fast initial access and maximum compression (just check :)) Every section is a python data structure serialized by [~~pickle~~](https://docs.python.org/3/library/pickle.html) [MessagePack](https://github.com/msgpack/msgpack-python) and compressed separately by [Zstandard](https://pypi.org/project/zstandard/) algorithm. The record file, once saved, is never modified afterward. It can only be deleted upon request or exported. All record files are independent of each other. Fuzzy matching is implemented using the SequenceMatcher function provided by the [difflib](https://docs.python.org/3/library/difflib.html) module. Searching records is performed as a separate subprocess for each record. The number of parallel searches is limited by the CPU cores.
 
-###### Manual build (linux):
+A Librer record represents one scan or imported catalog and appears as a top-level item in the main tree. It contains a directory tree and any collected custom data, and is stored as a single `.dat` file in the Librer data directory. Record sections use [MessagePack](https://github.com/msgpack/msgpack-python) serialization and [Zstandard](https://pypi.org/project/zstandard/) compression. Records are independent of each other and are not modified after creation; they can be deleted or exported. Fuzzy matching uses `SequenceMatcher` from Python's [difflib](https://docs.python.org/3/library/difflib.html) module. Searches run in subprocesses, and the maximum number of simultaneous subprocesses is configurable, up to the number of available CPU cores.
+
+###### Manual build (Linux):
 ```
 pip install -r requirements.txt
 ./scripts/icons.convert.sh
@@ -86,21 +99,21 @@ pip install -r requirements.txt
 .\scripts\version.gen.bat
 .\scripts\pyinstaller.run.bat
 ```
-###### Manual running of python script:
+###### Manual running of the Python script:
 ```
 pip install -r requirements.txt
 ./scripts/icons.convert.sh
 ./scripts/version.gen.sh
 
-python3 ./src/librer.py
+python3 ./librer.py
 ```
 
 ## Ideas for future development
--   gather **custom data** (generated also by user scripts) not only as text but also as binary files and store them inside record file (e.g. image thumbnails etc.)
-- calculate the **CRC** of scanned files and use it to search for duplicates among different records, verify current data with the saved file system image
-- comparing two records with each other. e.g. two scans of the same file system performed at different times
+- Gather **custom data** not only as text but also as binary files and store it in the record (e.g., image thumbnails).
+- Calculate file **CRCs** to find duplicates across records and verify files against a saved catalog.
+- Compare records, for example, two scans of the same file system made at different times.
 
 ## Licensing
-- **librer** is licensed under **[MIT license](./LICENSE)**
+- **Librer** is licensed under the **[MIT License](./LICENSE)**.
 
 ## Check out my [homepage](https://github.com/PJDude) for other projects.
