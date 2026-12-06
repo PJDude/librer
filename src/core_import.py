@@ -1,0 +1,417 @@
+#!/usr/bin/python3
+
+####################################################################################
+#
+#  Copyright (c) 2023-2026 Piotr Jochymek
+#
+#  MIT License
+#
+#  Permission is hereby granted, free of charge, to any person obtaining a copy
+#  of this software and associated documentation files (the "Software"), to deal
+#  in the Software without restriction, including without limitation the rights
+#  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+#  copies of the Software, and to permit persons to whom the Software is
+#  furnished to do so, subject to the following conditions:
+#
+#  The above copyright notice and this permission notice shall be included in all
+#  copies or substantial portions of the Software.
+#
+#  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+#  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+#  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+#  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+#  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+#  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+#  SOFTWARE.
+#
+####################################################################################
+
+"""Import workflows for external record and catalog formats."""
+
+from core_base import *
+
+
+class LibrerCoreImportMixin:
+    def import_records_wii_scan(self,import_filenames,res_list):
+        self.log.info(f'import_records_wii:{",".join(import_filenames)}')
+
+        #self.wii_import_core_info2 = 'init0'
+
+        gc_disable()
+        res = self.get_wii_files_dict(import_filenames)
+        gc_collect()
+        gc_enable()
+
+        if len(res)==8:
+            filenames_set,filenames_set_per_disk,wii_path_tuple_to_data,wii_path_tuple_to_data_per_disk,wii_paths_dict,wii_paths_dict_per_disk,cd_set,cd_set_per_disk = res
+
+            quant_disks = len(wii_path_tuple_to_data_per_disk)
+
+            quant_files,quant_folders = 0,0
+            for k,v in wii_path_tuple_to_data.items():
+                size,is_dir,is_file,is_symlink,is_bind,has_files,mtime,cd = v
+                if is_dir:
+                    quant_folders+=1
+                elif is_file:
+                    quant_files+=1
+
+            #return quant_disks,quant_files,quant_folders,filenames_set,filenames_set_per_disk,wii_path_tuple_to_data,wii_path_tuple_to_data_per_disk,wii_paths_dict,wii_paths_dict_per_disk,cd_set,cd_set_per_disk
+            res_list[0]= quant_disks,quant_files,quant_folders,filenames_set,filenames_set_per_disk,wii_path_tuple_to_data,wii_path_tuple_to_data_per_disk,wii_paths_dict,wii_paths_dict_per_disk,cd_set,cd_set_per_disk
+        else:
+            #return res
+            res_list[0]= res
+
+    def import_records_cathy_scan(self,import_filenames,res_list):
+        self.log.info(f'import_records_cathy:{",".join(import_filenames)}')
+
+        #self.cathy_import_core_info2 = 'init0'
+
+        gc_disable()
+        res = self.get_cathy_files_dict(import_filenames)
+        gc_collect()
+        gc_enable()
+
+        if len(res)==8:
+            filenames_set,filenames_set_per_disk,cathy_path_tuple_to_data,cathy_path_tuple_to_data_per_disk,cathy_paths_dict,cathy_paths_dict_per_disk,cd_set,cd_set_per_disk = res
+
+            quant_disks = len(cathy_path_tuple_to_data_per_disk)
+
+            quant_files,quant_folders = 0,0
+            for k,v in cathy_path_tuple_to_data.items():
+                size,is_dir,is_file,is_symlink,is_bind,has_files,mtime,cd = v
+                if is_dir:
+                    quant_folders+=1
+                elif is_file:
+                    quant_files+=1
+
+            #return quant_disks,quant_files,quant_folders,filenames_set,filenames_set_per_disk,cathy_path_tuple_to_data,cathy_path_tuple_to_data_per_disk,cathy_paths_dict,cathy_paths_dict_per_disk,cd_set,cd_set_per_disk
+            res_list[0]= quant_disks,quant_files,quant_folders,filenames_set,filenames_set_per_disk,cathy_path_tuple_to_data,cathy_path_tuple_to_data_per_disk,cathy_paths_dict,cathy_paths_dict_per_disk,cd_set,cd_set_per_disk
+        else:
+            #return res
+            res_list[0]= res
+
+    def import_records_vvv(self,compression_level,postfix,import_filename,volumename,volumeset,info,update_callback,group=None):
+        print('import_records_vvv',postfix,import_filename,volumename)
+
+        import_res=[]
+        new_record = self.create()
+
+        expressions=''
+        use_smin=False
+        smin_int=0
+        use_smax=False
+        smax_int=0
+        executable='Imported from VVV csv'
+        parameters=''
+        shell=False
+        timeout=0
+        crc=False
+
+        new_record.header.scan_path = ''
+        new_record.header.info = info
+
+        filenames=set()
+        cd_set={row[4] for row in volumeset}
+        new_record.customdata = [(0,0,cd_elem) for cd_elem in sorted(cd_set)]
+        customdata_helper={value:index for index,value in enumerate(new_record.customdata)}
+        imported_entries=[]
+        for path_elems,name,size,mtime,descr in volumeset:
+            path=tuple(elem for elem in (*path_elems,name) if elem)
+            filenames.update(path)
+            cd_index=customdata_helper.get((0,0,descr)) if descr else None
+            imported_entries.append((path,size,False,True,False,False,mtime,cd_index,bool(descr)))
+
+        new_record.filenames = tuple(sorted(filenames))
+        new_record.header.label = volumename
+
+        new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
+
+        self.build_imported_fs(new_record,imported_entries)
+
+        new_file_path = sep.join([self.db_dir,f'vvv.{int(time())}.{postfix}.dat'])
+
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+
+        self.records.remove(new_record)
+
+        #############################################
+
+        new_record_really = self.create()
+
+        if res:=new_record_really.load(new_file_path) :
+            self.records.remove(new_record_really)
+            send2trash_delete(new_file_path)
+            import_res.append(str(res))
+        else:
+            if group:
+                self.assign_new_group(new_record_really,group)
+
+            update_callback(new_record_really)
+
+        if import_res:
+            return '\n'.join(import_res)
+
+        return None
+
+    def import_records_caf_do(self,compression_level,postfix,label, caf_names_dict,update_callback,filenames_set,caf_info,group=None):
+        import_res=[]
+        new_record = self.create()
+
+        expressions=''
+        use_smin=False
+        smin_int=0
+        use_smax=False
+        smax_int=0
+        executable='Imported from "Cathy" database'
+        parameters=''
+        shell=False
+        timeout=0
+        crc=False
+
+        new_record.header.scan_path = ''
+        new_record.header.info = caf_info
+
+        new_record.filenames = tuple(sorted(list(filenames_set)))
+        new_record.header.label = label
+
+        new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
+        self.build_imported_fs(new_record,self.caf_flat_entries(caf_names_dict))
+
+        label_filename=safe_filename(label)
+
+        new_file_path = sep.join([self.db_dir,f'caf.{int(time())}.{postfix}{label_filename}.dat'])
+
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+
+        self.records.remove(new_record)
+
+        #############################################
+
+        new_record_really = self.create()
+
+        if res:=new_record_really.load(new_file_path) :
+            self.records.remove(new_record_really)
+            send2trash_delete(new_file_path)
+            import_res.append(str(res))
+        else:
+            if group:
+                self.assign_new_group(new_record_really,group)
+
+            update_callback(new_record_really)
+
+        if import_res:
+            return '\n'.join(import_res)
+
+        return None
+
+    def import_records_caf_do_multi(self,compression_level,label,caf_names_dict_dict,update_callback,filenames_set,caf_info,group=None):
+        import_res=[]
+        new_record = self.create()
+
+        expressions=''
+        use_smin=False
+        smin_int=0
+        use_smax=False
+        smax_int=0
+        executable='Imported from "Cathy" database'
+        parameters=''
+        shell=False
+        timeout=0
+        crc=False
+
+        new_record.header.scan_path = ''
+        new_record.header.info = caf_info
+
+        new_record.filenames = tuple(sorted(list(filenames_set)))
+        new_record.header.label = label
+
+        new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
+        self.build_imported_fs(new_record,self.caf_flat_entries_multi(caf_names_dict_dict))
+
+        label_filename=safe_filename(label)
+
+        new_file_path = sep.join([self.db_dir,f'caf.{int(time())}{label_filename}.dat'])
+
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+
+        self.records.remove(new_record)
+
+        #############################################
+
+        new_record_really = self.create()
+
+        if res:=new_record_really.load(new_file_path) :
+            self.records.remove(new_record_really)
+            send2trash_delete(new_file_path)
+            import_res.append(str(res))
+        else:
+            if group:
+                self.assign_new_group(new_record_really,group)
+
+            update_callback(new_record_really)
+
+        if import_res:
+            return '\n'.join(import_res)
+
+        return None
+
+    def import_records_wii_do(self,compression_level,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,update_callback,group=None):
+        import_res=[]
+
+        new_record = self.create()
+
+        expressions=''
+        use_smin=False
+        smin_int=0
+        use_smax=False
+        smax_int=0
+        executable='Imported from "Where Is It?"'
+        parameters=''
+        shell=False
+        timeout=0
+        crc=False
+
+        new_record.header.cde_list = [ [expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc] ]
+        new_record.header.cde_stats_size={}
+        new_record.header.cde_stats_size[0]=''
+
+        new_record.header.scan_path = 'Imported from "Where Is It?"'
+
+        new_record.customdata = [(0,0,cd_elem) for cd_elem in cd_set]
+
+        customdata_helper={value:index for index,value in enumerate(new_record.customdata)}
+
+        new_record.filenames = tuple(sorted(list(filenames_set)))
+        new_record.header.label = label
+
+        new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
+
+        new_record.header.quant_files = quant_files
+        new_record.header.quant_folders = quant_folders
+
+        imported_entries=[]
+        paths=set(tuple(path) for path in wii_path_tuple_to_data)
+        parent_paths={path[:depth] for path in paths for depth in range(1,len(path))}
+        for path,data in wii_path_tuple_to_data.items():
+            size,is_dir,is_file,is_symlink,is_bind,has_files,mtime,cd=data
+            path=tuple(path)
+            has_child=path in parent_paths
+            if is_dir and not has_child and size>0:
+                is_dir,is_file=False,True
+            cd_index=customdata_helper.get((0,0,cd)) if cd else None
+            imported_entries.append((path,size,is_dir,is_file,is_symlink,is_bind,mtime,cd_index,bool(cd)))
+        self.build_imported_fs(new_record,imported_entries)
+
+        label_filename=safe_filename(label)
+
+        new_file_path = sep.join([self.db_dir,f'wii.{int(time())}.{postfix}{label_filename}.dat'])
+
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+
+        self.records.remove(new_record)
+
+        #############################################
+        new_record_really = self.create()
+
+        if res:=new_record_really.load(new_file_path) :
+            self.records.remove(new_record_really)
+            send2trash_delete(new_file_path)
+            import_res.append(str(res))
+        else:
+            if group:
+                self.assign_new_group(new_record_really,group)
+
+            update_callback(new_record_really)
+
+        if import_res:
+            return '\n'.join(import_res)
+
+        return None
+
+    def import_records(self,import_filenames,update_callback,group,progress_callback=None,compression_level=9):
+        self.log.info(f"import {','.join(import_filenames)}")
+
+        import_res=[]
+        import_index=0
+        import_total=len(import_filenames)
+        for import_file in import_filenames:
+            if progress_callback:
+                progress_callback(import_index+1,import_total)
+            try:
+                new_file_path = sep.join([self.db_dir,f'imp.{int(time())}.{import_index}.dat'])
+                with ZipFile(import_file, "r") as src_zip_file:
+                    legacy_format=False
+                    try:
+                        header_data=unpackb(src_zip_file.read('HEADER'),strict_map_key=False)
+                        header=Header()
+                        header.__dict__.update(header_data)
+                    except Exception:
+                        header_ser_compr = src_zip_file.read('header')
+                        header=loads(ZstdDecompressor().decompress(header_ser_compr))
+                        legacy_format=True
+
+                    if header.data_format_version not in (DATA_FORMAT_VERSION,DATA_FORMAT_VERSION_OLD):
+                        raise ValueError(f'unsupported record format: {header.data_format_version}')
+
+                    current_format=bool(not legacy_format and header.data_format_version==DATA_FORMAT_VERSION)
+                    if current_format:
+                        temp_new_header=deepcopy(header)
+                        temp_new_header.history_stack.append((IMPORT_CODE,int(time()),import_file))
+
+                        with ZipFile(new_file_path, "w") as zip_file:
+                            for component_name in record_data_fields:
+                                zip_file.writestr(component_name,src_zip_file.read(component_name))
+
+                            if header.items_cd:
+                                zip_file.writestr('customdata',src_zip_file.read('customdata'))
+
+                            # Keep the current format's raw msgpack HEADER entry.
+                            compress_with_header_update(temp_new_header,temp_new_header.__dict__,0,None,zip_file)
+
+                if not current_format:
+                    # Legacy records are converted through LibrerRecord so the
+                    # temporary import archive is written with the current fs_* fields.
+                    legacy_record=self.create()
+                    try:
+                        if load_error:=legacy_record.load(import_file):
+                            raise ValueError(load_error)
+                        if not legacy_record.decompress_filestructure():
+                            raise ValueError(f'cannot convert filesystem from {import_file}')
+                        if legacy_record.header.items_cd and not legacy_record.decompress_customdata():
+                            raise ValueError(f'cannot convert custom data from {import_file}')
+
+                        legacy_record.header.data_format_version=DATA_FORMAT_VERSION
+                        legacy_record.header.history_stack.append((IMPORT_CODE,int(time()),import_file))
+                        legacy_record.save(print,file_path=new_file_path,compression_level=compression_level)
+                    finally:
+                        self.records.discard(legacy_record)
+
+                new_record = self.create()
+
+                if res:=new_record.load(new_file_path) :
+                    self.records.remove(new_record)
+                    send2trash_delete(new_file_path)
+                    import_res.append(str(res))
+                else:
+                    if group:
+                        self.assign_new_group(new_record,group)
+
+                    update_callback(new_record)
+
+            except Exception as ex_in:
+                message = f"import of '{import_file}' error : {ex_in}"
+                self.log.error(message)
+                import_res.append(message)
+
+                try:
+                    self.log.info(f'removing (1):{new_file_path=}')
+                    send2trash_delete(new_file_path)
+                except Exception as ex_de:
+                    print(ex_de)
+
+            import_index+=1
+
+        if import_res:
+            return '\n'.join(import_res)
+
+        return None

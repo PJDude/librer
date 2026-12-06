@@ -44,7 +44,9 @@ from re import compile as re_compile,IGNORECASE,MULTILINE,DOTALL
 from fnmatch import translate
 from difflib import SequenceMatcher
 
-from json import dumps as json_dumps
+from json import dumps as json_dumps, load as json_load
+from msgpack import unpackb
+
 from collections import deque
 
 from core import *
@@ -204,6 +206,8 @@ if __name__ == "__main__":
     caretaker_thread = Thread(target=lambda : caretaker(sep.join([comm_dir,SIGNAL_FILE])),daemon=False)
     caretaker_thread.start()
 
+    print_info(args)
+
     if args.command == 'search':
         #####################################################################
         record = LibrerRecord()
@@ -216,15 +220,15 @@ if __name__ == "__main__":
         print_info(f'{comm_dir=}')
         if comm_dir:
             try:
-                with open(sep.join([comm_dir,SEARCH_DAT_FILE]),"rb") as f:
-                    #params = loads(ZstdDecompressor().decompress(f.read()))
-                    params = unpackb(ZstdDecompressor().decompress(f.read()))
-                    print_info(f'{params=}')
+                #with open(sep.join([comm_dir,SEARCH_DAT_FILE]),"rb") as f:
+                with open(sep.join([comm_dir,SEARCH_DAT_FILE]),"r") as f:
+                    search_dict = json_load(f)
+                    print_info(f'{search_dict=}')
             except Exception as e:
                 print_info(f'search error:{e}')
                 proper_exit(2)
 
-            (size_min,size_max,t_min,t_max,find_filename_search_kind,name_expr,name_case_sens,find_cd_search_kind,cd_expr,cd_case_sens,filename_fuzzy_threshold_str,cd_fuzzy_threshold_str,type_folders,type_files) = params
+            (size_min,size_max,t_min,t_max,find_filename_search_kind,name_expr,name_case_sens,find_cd_search_kind,cd_expr,cd_case_sens,filename_fuzzy_threshold_str,cd_fuzzy_threshold_str,type_folders,type_files) = search_dict.values()
 
             try:
                 filename_fuzzy_threshold = float(filename_fuzzy_threshold_str)
@@ -338,11 +342,12 @@ if __name__ == "__main__":
     elif args.command == 'create':
         if comm_dir:
             try:
-                with open(sep.join([comm_dir,SCAN_DAT_FILE]),"rb") as f:
-                    #create_list = loads(ZstdDecompressor().decompress(f.read()))
-                    create_list = unpackb(ZstdDecompressor().decompress(f.read()))
-                    print_info(f'{create_list=}')
-                label,path_to_scan,check_dev,compression_level,threads,cde_list,include_hidden,exclude = create_list
+                #try:
+                file=sep.join([comm_dir,SCAN_JSON_FILE])
+                with open(file,"r") as f:
+                    create_dict = json_load(f)
+                    #print_info(f'{create_dict=}',type(create_dict))
+                    label,path_to_scan,check_dev,compression_level,max_subprocesses,cde_list,include_hidden,exclude = [ create_dict.get(key,default) for key,default in (("label","defaultlabel"),("path","."),("dev",True),("compression",9),("max_subprocesses",create_dict.get("threads",1)),("cde",()),("hidden",False),("exclude",())) ]
             except Exception as e:
                 print_info(f'create error:{e}')
                 proper_exit(2)
@@ -352,6 +357,9 @@ if __name__ == "__main__":
                 try:
                     print_func(('stage',0),True)
                     new_record.scan(print_func,abort_list,tuple(cde_list),check_dev,include_hidden,exclude)
+                    # pack_data() builds the indexed fs_* structures directly.
+                    #print("new_record.filestructure",new_record.filestructure)
+
                 except Exception as fe:
                     print_info(f'scan error:{fe}')
                 else:
@@ -359,13 +367,17 @@ if __name__ == "__main__":
                         if cde_list :
                             try:
                                 print_func(('stage',1),True)
-                                new_record.extract_customdata(print_func,abort_list,threads=threads)
+                                new_record.extract_customdata(print_func,abort_list,max_subprocesses=max_subprocesses)
                             except Exception as cde:
                                 print_info(f'cde error:{cde}')
 
                         print_func(('stage',2),True)
                         new_record.pack_data(print_func)
                         print_func(('stage',3),True)
+                        # Required only when reading legacy records; new scans
+                        # already have the indexed representation from pack_data().
+                        #new_record.filestructure_old2new(new_record.filestructure,new_record.filenames)
+                        new_record.parents2children_conv()
                         new_record.save(print_func,file_path=args.file,compression_level=compression_level)
                         print_func(('stage',4),True)
 

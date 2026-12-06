@@ -34,8 +34,8 @@ from pathlib import Path
 from time import strftime,time,mktime
 from signal import signal,SIGINT
 
-from tkinter import Tk,Toplevel,PhotoImage,Menu,Label,LabelFrame,Frame,StringVar,BooleanVar,IntVar,TclVersion, TkVersion
-from tkinter.ttk import Treeview,Checkbutton,Radiobutton,Scrollbar,Button,Menubutton,Entry,Scale,Style,Combobox
+from tkinter import Tk,Toplevel,PhotoImage,Menu,Menubutton as TkMenubutton,Label,LabelFrame,Frame,StringVar,BooleanVar,IntVar,TclVersion, TkVersion
+from tkinter.ttk import Treeview,Checkbutton,Radiobutton,Scrollbar,Button,Menubutton,Entry,Scale,Style,Combobox,Separator
 from tkinter.filedialog import askdirectory,asksaveasfilename,askopenfilename,askopenfilenames
 
 
@@ -53,10 +53,12 @@ from threading import Thread
 from traceback import format_stack
 import sys
 import logging
+import re
 from shutil import rmtree,which as shutil_which
 from collections import defaultdict
 
 #from pickle import dumps, loads
+from json import dumps as json_dumps
 from msgpack import packb, unpackb
 from dateparser import parse as parse_datetime
 
@@ -93,6 +95,8 @@ CFG_EXCLUDE='exclude'
 
 CFG_KEY_CDE_SETTINGS = 'cde_settings'
 CFG_KEY_SINGLE_DEVICE = 'single_device'
+CFG_KEY_DEFAULT_COMPRESSION_LEVEL = 'default_compression_level'
+CFG_KEY_MAX_SUBPROCESSES = 'max_subprocesses'
 
 CFG_KEY_find_size_min = 'find_size_min'
 CFG_KEY_find_size_max = 'find_size_max'
@@ -145,6 +149,8 @@ cfg_defaults={
     CFG_EXCLUDE:'pagefile.sys' if windows else 'lost+found:System Volume Information:$RECYCLE.BIN:.Trash-*',
     CFG_KEY_SINGLE_DEVICE:True,
     CFG_KEY_CDE_SETTINGS:[],
+    CFG_KEY_DEFAULT_COMPRESSION_LEVEL:9,
+    CFG_KEY_MAX_SUBPROCESSES:min(4,max(1,cpu_count() or 1)),
 
     CFG_KEY_find_range_all:False,
     CFG_KEY_type_folders:True,
@@ -280,7 +286,8 @@ class Gui:
 
         disable = lambda menu : self.menubar_entryconfig(menu, state="disabled")
 
-        _ = {disable(menu) for menu in (STR("File"),STR("Help")) }
+        _ = {disable(menu) for menu in ('File','Help') }
+        self.toolbar_refresh()
 
         self.menubar_config(cursor='watch')
         self.main_config(cursor='watch')
@@ -293,7 +300,8 @@ class Gui:
         if not self.block_processing_stack:
             norm = lambda menu : self.menubar_entryconfig(menu, state="normal")
 
-            _ = {norm(menu) for menu in (STR("File"),STR("Help")) }
+            _ = {norm(menu) for menu in ('File','Help') }
+            self.toolbar_refresh()
 
             self.main_config(cursor='')
             self.menubar_config(cursor='')
@@ -417,6 +425,9 @@ class Gui:
     def __init__(self,cwd):
         gc_disable()
 
+        self.type_info_or_help={}
+        self.widget_tooltip_text={}
+        self.widget_tooltip_types={}
         self.cfg = Config(DATA_DIR)
         self.cfg.read()
         self.cfg_get=self.cfg.get
@@ -587,7 +598,12 @@ class Gui:
 
         self.default_theme='vista' if windows else 'clam'
 
-        theme_name,black_theme=self.themes_combos.get(self.cfg_get(CFG_THEME),(self.default_theme,0))
+        configured_theme=self.cfg_get(CFG_THEME)
+        theme_name,black_theme=self.themes_combos.get(configured_theme,(self.default_theme,0))
+        self.current_theme_label=configured_theme if configured_theme in self.themes_combos else next(
+            label for label,(name,dark) in self.themes_combos.items()
+            if name==self.default_theme and not dark
+        )
 
         if black_theme:
             bg_focus='dark green'
@@ -606,10 +622,10 @@ class Gui:
             self.col_record='green4'
             self.col_record_raw='gray'
 
-        style = Style()
+        style = self.ttk_style = Style()
 
         try:
-            style.theme_create("dummy", parent=theme_name )
+            self.active_ttk_theme=self.theme_variant_name(style,theme_name)
         except Exception as e:
             print("cannot set theme - setting default")
             print(e)
@@ -618,25 +634,26 @@ class Gui:
 
             sys_exit(1)
 
-        self.bg_color = style.lookup('TFrame', 'background')
-
-        style.theme_use("dummy")
+        style.theme_use(self.active_ttk_theme)
+        self.bg_color = self.theme_background_color(style)
 
         style_configure = style.configure
-
-        style_configure("TButton", anchor = "center")
-        style_configure("TButton", background = self.bg_color)
-
-        style_configure("TCheckbutton", background = self.bg_color,anchor='center',padding=(10, 0, 10, 0),)
-
         style_map = style.map
+        tree_heading_font=style.lookup('Treeview','font') or 'TkDefaultFont'
 
-        style_map("TCheckbutton",indicatorbackground=[("disabled",self.bg_color),('','white')],indicatorforeground=[("disabled",'darkgray'),('','black')],relief=[('disabled',"flat"),('',"sunken")],foreground=[('disabled',"gray"),('',"black")])
+        style_configure("TButton",anchor="center",background=self.bg_color,foreground='black',font='TkDefaultFont',padding=(4,1),borderwidth=1)
+        style_map("TButton",background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)],relief=[('disabled',"flat"),('',"raised")],foreground=[('disabled',"gray"),('!disabled','black')])
+        style_configure("Toolbutton",background=self.bg_color,foreground='black',font='TkDefaultFont',padding=1)
+        style_map("Toolbutton",background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)],foreground=[('disabled',"gray"),('!disabled','black')])
+
+        style_configure("TCheckbutton",background=self.bg_color,foreground='black',font='TkDefaultFont',anchor='center',padding=(4,0,4,0))
+
+        style_map("TCheckbutton",background=[('disabled',self.bg_color),('active',self.bg_color),('',self.bg_color)],indicatorbackground=[("disabled",self.bg_color),('','white')],indicatorforeground=[("disabled",'darkgray'),('','black')],relief=[('disabled',"flat"),('',"sunken")],foreground=[('disabled',"gray"),('!disabled','black')])
 
         style_configure('TRadiobutton', background=self.bg_color)
-        style_configure('TMenubutton', background=self.bg_color)
-
-        style_map("TButton", relief=[('disabled',"flat"),('',"raised")],foreground=[('disabled',"gray"),('',"black")] )
+        style_configure('TMenubutton', background=self.bg_color,foreground='black')
+        style_map('TMenubutton',background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)])
+        style_map('TMenubutton',foreground=[('disabled','gray'),('!disabled','black')])
 
         style_map("TEntry", foreground=[("disabled",'darkgray'),('','black')],relief=[("disabled",'flat'),('','sunken')],borderwidth=[("disabled",0),('',2)],fieldbackground=[("disabled",self.bg_color),('','white')])
 
@@ -652,9 +669,7 @@ class Gui:
 
         style_map('Treeview', background=[('focus',bg_focus),('selected',bg_sel),('',self.bg_content)] )
 
-        if windows:
-            #fix border problem ...
-            style_configure("TCombobox",padding=1)
+        style_configure("TCombobox",font='TkDefaultFont',padding=(3,1))
 
         style.element_create("Treeheading.border", "from", "default")
         style.layout("Treeview.Heading", [
@@ -667,24 +682,32 @@ class Gui:
             ]}),
         ])
 
-        style_configure("Treeview.Heading",background=self.bg_color, foreground="black", relief="groove")
+        style_configure("Treeview.Heading",background=self.bg_color,foreground="black",relief="groove",font=tree_heading_font,padding=(4,2))
         style_map("Treeview.Heading",relief=[('active','raised'),('pressed','sunken')])
 
         style_configure("Treeview",background=self.bg_color, relief="flat",borderwidth=0)
 
         #######################################################################
-        menubar = self.menubar = Menu(self_main,bg=self.bg_color)
-        self_main.config(menu=menubar)
+        # Use an in-window frame so menus and compact action buttons share one
+        # row on both Windows and Linux (native Tk menubars are platform placed).
+        menubar = self.menubar = Frame(self_main,bg=self.bg_color,bd=0,relief='flat')
+        menubar.pack(side='top',fill='x')
         #######################################################################
 
         self.tooltip_message={}
 
-        self.menubar_config = menubar.config
+        self.menubar_config = menubar.configure
         self.menubar_cget = menubar.cget
+        self.menu_button_by_label={}
 
-        self.menubar_entryconfig = menubar.entryconfig
+        def menubar_entryconfig(menu_label,**kwargs):
+            self.menu_button_by_label[menu_label].configure(**kwargs)
+
+        self.menubar_entryconfig = menubar_entryconfig
         self.menubar_norm = lambda x : self.menubar_entryconfig(x, state="normal")
         self.menubar_disable = lambda x : self.menubar_entryconfig(x, state="disabled")
+
+        self.toolbar_buttons={}
 
         (status_frame := Frame(self_main,bg=self.bg_color)).pack(side='bottom', fill='both')
 
@@ -807,8 +830,11 @@ class Gui:
                 self_file_cascade_add_separator()
                 self_file_cascade_add_command(label = STR('Exit'),command = self.exit,image = self_ico['exit'],compound='left')
 
-        self.file_cascade= Menu(menubar,tearoff=0,bg=self.bg_color,postcommand=file_cascade_post)
-        menubar.add_cascade(label = STR("File"),menu = self.file_cascade,accelerator="Alt+F")
+        self.file_button=TkMenubutton(menubar,text=STR("File"),width=6,bg=self.bg_color,activebackground=self.bg_color,fg='black',activeforeground='black',relief='flat',bd=0,padx=5,pady=2,takefocus=False)
+        self.file_button.pack(side='left')
+        self.file_cascade= Menu(self.file_button,tearoff=0,bg=self.bg_color,fg='black',activebackground=self.bg_color,activeforeground='black',postcommand=file_cascade_post)
+        self.file_button.configure(menu=self.file_cascade)
+        self.menu_button_by_label['File']=self.file_button
 
         def help_cascade_post():
             self.help_cascade.delete(0,'end')
@@ -825,9 +851,36 @@ class Gui:
                 self_help_cascade_add_separator()
                 self_help_cascade_add_command(label = STR('Open homepage'),command=self.show_homepage, image = self_ico['home'],compound='left')
 
-        self.help_cascade= Menu(menubar,tearoff=0,bg=self.bg_color,postcommand=help_cascade_post)
+        self.help_button=TkMenubutton(menubar,text=STR("Help"),width=6,bg=self.bg_color,activebackground=self.bg_color,fg='black',activeforeground='black',relief='flat',bd=0,padx=5,pady=2,takefocus=False)
+        self.help_button.pack(side='left')
+        self.help_cascade= Menu(self.help_button,tearoff=0,bg=self.bg_color,fg='black',activebackground=self.bg_color,activeforeground='black',postcommand=help_cascade_post)
+        self.help_button.configure(menu=self.help_cascade)
+        self.menu_button_by_label['Help']=self.help_button
 
-        menubar.add_cascade(label = STR("Help"),menu = self.help_cascade)
+        Separator(menubar,orient='vertical').pack(side='left',fill='y',padx=4,pady=3)
+
+        def add_toolbar_button(key,image,tooltip,command,side='left'):
+            button=Button(menubar,image=image,command=command,style='Toolbutton',padding=1,takefocus=False)
+            button.pack(side=side,padx=1,pady=1)
+            self.toolbar_buttons[key]=button
+            self.widget_tooltip(button,STR(tooltip))
+            return button
+
+        add_toolbar_button('new',self.ico_record_new,'New record ...',self.scan_dialog_show)
+        add_toolbar_button('import',self.ico_record_import,'Import record ...',self.record_import)
+        add_toolbar_button('new_group',self.ico_group_new,'New group ...',self.new_group)
+        add_toolbar_button('assign_group',self.ico_group_assign,'Assign record to group ...',self.assign_to_group)
+        Separator(menubar,orient='vertical').pack(side='left',fill='y',padx=4,pady=3)
+        add_toolbar_button('find',self.ico_find,'Find ...',self.finder_wrapper_show)
+        add_toolbar_button('export',self.ico_record_export,'Export record ...',self.record_export)
+        add_toolbar_button('info',self.ico_info,'Record Info ...',self.record_info)
+        add_toolbar_button('delete',self.ico_record_delete,'Delete record ...',self.delete_action)
+
+        # Pack from right to left so the visual order is About, Homepage, License.
+        add_toolbar_button('license',self.ico_license,'License',lambda: self.get_license_dialog().show(),side='right')
+        add_toolbar_button('homepage',self_ico['home'],'Open homepage',self.show_homepage,side='right')
+        add_toolbar_button('about',self_ico['about'],'About',lambda: self.get_about_dialog().show(),side='right')
+        self.toolbar_refresh()
 
         #######################################################################
         self.sel_item = None
@@ -903,7 +956,8 @@ class Gui:
         self.item_to_record={}
         self.record_to_item={}
         self.record_filename_to_record={}
-        self.item_to_data={}
+        #self.item_to_data={}
+        self.item_to_data_index={}
 
         #############################
         self_progress_dialog_on_load = self.progress_dialog_on_load
@@ -1071,7 +1125,9 @@ class Gui:
         self.tree.bind("<FocusOut>",lambda event : self.tree_focus_out() )
         self.tree.bind("<FocusIn>",lambda event : self.tree_focus_in() )
 
-        self_main_bind("<FocusOut>",lambda event : self.menubar_unpost() )
+        # Do not forcibly unpost menus on a top-level FocusOut: posting a Tk
+        # menu can itself move focus and immediately close it.
+        # Tk already dismisses posted menus when the user clicks elsewhere.
         self_main_bind("<FocusIn>",lambda event : self.focusin() )
 
         self_main_bind('<KeyPress-F1>', lambda event : self.get_about_dialog().show())
@@ -1121,7 +1177,7 @@ class Gui:
         self.external_find_params_change=True
 
         self.temp_dir = mkdtemp()
-        #print(f'{self.temp_dir=}')
+        l_info(f'{self.temp_dir=}')
 
         self.processing_on()
 
@@ -1209,18 +1265,30 @@ class Gui:
 
     def item_has_cd(self,item):
         has_cd=False
-        if item in self.item_to_data:
-            data_tuple = self.item_to_data[item]
-            code = data_tuple[1]
 
-            is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode[code]
+        if item in self.item_to_data_index:
+            data_index = self.item_to_data_index[item]
+            record_item,record_name,subpath_list = self.get_item_record(item)
+            record = self.item_to_record[record_item]
+
+            #entry_name = record.fs_names[data_index]
+            print("data_index:",data_index)
+            if data_index:
+                code = record.fs_codes[data_index]
+                is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode[code]
         return has_cd
 
     type_info_or_help={}
     def widget_tooltip(self,widget,tooltip,type_info_or_help=True):
+        self.widget_tooltip_text[widget]=tooltip
+        self.widget_tooltip_types[widget]=type_info_or_help
         self.type_info_or_help[widget,tooltip] = type_info_or_help
-        widget.bind("<Motion>", lambda event : self.motion_on_widget(event,tooltip))
+        widget.bind("<Motion>", lambda event,tooltip_widget=widget : self.motion_on_widget(event,self.get_widget_tooltip_text(tooltip_widget)))
         widget.bind("<Leave>", lambda event : self.widget_leave())
+
+    def get_widget_tooltip_text(self,widget):
+        tooltip=self.widget_tooltip_text.get(widget,'')
+        return tooltip() if callable(tooltip) else tooltip
 
     #######################################################################
     action_abort=False
@@ -1361,8 +1429,8 @@ class Gui:
     def scan_comp_set(self):
         self.scan_compr_var_int.set(int(self.scan_compr_var.get()))
 
-    def scan_threads_set(self):
-        self.scan_threads_var_int.set(int(self.scan_threads_var.get()))
+    def scan_max_subprocesses_set(self):
+        self.scan_max_subprocesses_var_int.set(int(self.scan_max_subprocesses_var.get()))
 
     scan_dialog_created = False
     @restore_status_line
@@ -1445,30 +1513,32 @@ class Gui:
             self.scan_compr_var = IntVar()
             self.scan_compr_var_int = IntVar()
 
-            self.scan_threads_var = IntVar()
-            self.scan_threads_var_int = IntVar()
+            self.scan_max_subprocesses_var = IntVar()
+            self.scan_max_subprocesses_var_int = IntVar()
 
-            self.scan_compr_var.set(9)
-            self.scan_compr_var_int.set(9)
+            default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+            self.scan_compr_var.set(default_compression)
+            self.scan_compr_var_int.set(default_compression)
 
-            self.scan_threads_var.set(1)
-            self.scan_threads_var_int.set(1)
+            default_max_subprocesses = self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)
+            self.scan_max_subprocesses_var.set(default_max_subprocesses)
+            self.scan_max_subprocesses_var_int.set(default_max_subprocesses)
 
             (compr_label := Label(scan_options_frame, text=STR('Compression:'),bg=self.bg_color,relief='flat')).pack(side='left',padx=2,pady=2)
             (compr_scale := Scale(scan_options_frame, variable=self.scan_compr_var, orient='horizontal',from_=0, to=22,command=lambda x : self.scan_comp_set(),style="TScale",length=160)).pack(fill='x',side='left',expand=1,padx=2)
             (compr_in_label := Label(scan_options_frame, textvariable=self.scan_compr_var_int,width=3,bg=self.bg_color,relief='groove',borderwidth=2)).pack(side='left',padx=2,pady=2)
-            compr_tooltip = STR("Data record internal compression. A higher value\nmeans a smaller file and longer compression time.\nvalues above 20 may result in extremely long compression\nand memory consumption. The default value is 9.")
+            compr_tooltip = lambda: STR('Compression level for this new record.\nHigher values reduce file size but take longer.\nConfigured default:') + f" {self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)}."
             self.widget_tooltip(compr_scale,compr_tooltip)
             self.widget_tooltip(compr_label,compr_tooltip)
             self.widget_tooltip(compr_in_label,compr_tooltip)
 
-            (threads_in_label := Label(scan_options_frame, textvariable=self.scan_threads_var_int,width=3,bg=self.bg_color,relief='groove',borderwidth=2)).pack(side='right',padx=2,pady=2)
-            (threads_scale := Scale(scan_options_frame, variable=self.scan_threads_var, orient='horizontal',from_=0, to=cpu_count(),command=lambda x : self.scan_threads_set(),style="TScale",length=160)).pack(fill='x',side='right',expand=1,padx=2)
-            (threads_label := Label(scan_options_frame, text=STR('CDE Threads:'),bg=self.bg_color,relief='flat')).pack(side='left',padx=2,pady=2)
-            threads_tooltip = STR("Number of threads used to extract Custom Data\n\n0 - all available CPU cores\n1 - single thread (default value)\n\nThe optimal value depends on the CPU cores performace,\nIO subsystem performance and Custom Data Extractor specifics.\n\nConsider limitations of parallel CDE execution e.g.\nnumber of licenses of used software,\nused working directory, needed memory etc.")
-            self.widget_tooltip(threads_scale,threads_tooltip)
-            self.widget_tooltip(threads_label,threads_tooltip)
-            self.widget_tooltip(threads_in_label,threads_tooltip)
+            (max_subprocesses_value := Label(scan_options_frame, textvariable=self.scan_max_subprocesses_var_int,width=3,bg=self.bg_color,relief='groove',borderwidth=2)).pack(side='right',padx=2,pady=2)
+            (max_subprocesses_scale := Scale(scan_options_frame, variable=self.scan_max_subprocesses_var, orient='horizontal',from_=1, to=max(1,cpu_count() or 1),command=lambda x : self.scan_max_subprocesses_set(),style="TScale",length=160)).pack(fill='x',side='right',expand=1,padx=2)
+            (max_subprocesses_label := Label(scan_options_frame, text=STR('Max CDE subprocesses:'),bg=self.bg_color,relief='flat')).pack(side='left',padx=2,pady=2)
+            max_subprocesses_tooltip = STR("Maximum number of Custom Data Extractor subprocesses\nthat may run at once. This scan dialog overrides\nthe configured default.")
+            self.widget_tooltip(max_subprocesses_scale,max_subprocesses_tooltip)
+            self.widget_tooltip(max_subprocesses_label,max_subprocesses_tooltip)
+            self.widget_tooltip(max_subprocesses_value,max_subprocesses_tooltip)
 
             self.single_device=BooleanVar()
             single_device_button = Checkbutton(dialog.area_buttons,text=STR('one device mode'),variable=self.single_device)
@@ -1850,13 +1920,19 @@ class Gui:
             self.repack_cd_cb = Checkbutton(repack_frame,text=STR("Keep 'Custom Data'"),variable=self.repack_cd_var)
 
             self.repack_cd_cb.grid(row=0, column=0, sticky='wens',padx=4,pady=4)
+            self.widget_tooltip(self.repack_cd_cb,STR('Keep Custom Data when repacking the record.'))
 
             repack_frame.grid_columnconfigure( 0, weight=1)
 
             (repack_frame_compr := LabelFrame(self.repack_dialog.area_main,text=STR('Compression (0-22)'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=2,column=0,sticky='news',padx=4,pady=4,columnspan=2)
 
-            Scale(repack_frame_compr, variable=self.repack_compr_var, orient='horizontal',from_=0, to=22,command=lambda x : self.repack_comp_set(),style="TScale").pack(fill='x',side='left',expand=1,padx=2)
-            Label(repack_frame_compr, textvariable=self.repack_compr_var_int,width=3,bg=self.bg_color,relief='ridge').pack(side='right',padx=2,pady=2)
+            repack_compression_scale=Scale(repack_frame_compr, variable=self.repack_compr_var, orient='horizontal',from_=0, to=22,command=lambda x : self.repack_comp_set(),style="TScale")
+            repack_compression_scale.pack(fill='x',side='left',expand=1,padx=2)
+            repack_compression_value=Label(repack_frame_compr, textvariable=self.repack_compr_var_int,width=3,bg=self.bg_color,relief='ridge')
+            repack_compression_value.pack(side='right',padx=2,pady=2)
+            repack_compression_tooltip=STR('Compression level for the repacked record.\nHigher values reduce file size but take longer.')
+            self.widget_tooltip(repack_compression_scale,repack_compression_tooltip)
+            self.widget_tooltip(repack_compression_value,repack_compression_tooltip)
 
             Button(self.repack_dialog.area_buttons, text=STR('Proceed'), width=14 , command= self.repack_to_local).pack(side='left', anchor='n',padx=5,pady=5)
             Button(self.repack_dialog.area_buttons, text=STR('Close'), width=14, command=self.repack_dialog.hide ).pack(side='right', anchor='n',padx=5,pady=5)
@@ -1881,8 +1957,9 @@ class Gui:
             self.cathy_import_compr_var_int = IntVar()
             self.cathy_import_label_var = StringVar()
 
-            self.cathy_import_compr_var.set(9)
-            self.cathy_import_compr_var_int.set(9)
+            default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+            self.cathy_import_compr_var.set(default_compression)
+            self.cathy_import_compr_var_int.set(default_compression)
 
             self.cathy_import_brief_label=Label(self.cathy_import_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False,relief='groove',anchor='w',justify='left')
             self.cathy_import_brief_label.grid(row=0,column=0,sticky='news',padx=4,pady=4,columnspan=2)
@@ -1904,6 +1981,7 @@ class Gui:
 
             self.cathy_import_separate_cb = Checkbutton(cathy_import_frame,text=' ' + STR('Separate record per each disk (not recommended)'),variable=self.cathy_import_separate,command = self.cathy_import_dialog_name_state)
             self.cathy_import_separate_cb.grid(row=0, column=0, sticky='wens',padx=4,pady=4,columnspan=2)
+            self.widget_tooltip(self.cathy_import_separate_cb,STR('Create a separate record for every disk.\nThis can create many records.'))
 
             Label(cathy_import_frame,text=STR('Common record label:'),bg=self.bg_color,anchor='w').grid(row=1, column=0, sticky='wens',padx=4,pady=4)
             self.cathy_import_label_entry = Entry(cathy_import_frame,textvariable=self.cathy_import_label_var)
@@ -1913,8 +1991,13 @@ class Gui:
 
             (cathy_import_frame_compr := LabelFrame(self.cathy_import_dialog.area_main,text=STR('Compression (0-22)'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=3,column=0,sticky='news',padx=4,pady=4,columnspan=2)
 
-            Scale(cathy_import_frame_compr, variable=self.cathy_import_compr_var, orient='horizontal',from_=0, to=22,command=lambda x : self.cathy_import_comp_set(),style="TScale").pack(fill='x',side='left',expand=1,padx=2)
-            Label(cathy_import_frame_compr, textvariable=self.cathy_import_compr_var_int,width=3,bg=self.bg_color,relief='ridge').pack(side='right',padx=2,pady=2)
+            cathy_compression_scale=Scale(cathy_import_frame_compr, variable=self.cathy_import_compr_var, orient='horizontal',from_=0, to=22,command=lambda x : self.cathy_import_comp_set(),style="TScale")
+            cathy_compression_scale.pack(fill='x',side='left',expand=1,padx=2)
+            cathy_compression_value=Label(cathy_import_frame_compr, textvariable=self.cathy_import_compr_var_int,width=3,bg=self.bg_color,relief='ridge')
+            cathy_compression_value.pack(side='right',padx=2,pady=2)
+            import_compression_tooltip=STR('Compression level for this import.\nHigher values reduce file size but take longer.')
+            self.widget_tooltip(cathy_compression_scale,import_compression_tooltip)
+            self.widget_tooltip(cathy_compression_value,import_compression_tooltip)
 
             Button(self.cathy_import_dialog.area_buttons, text=STR('Proceed'), width=14 , command= self.cathy_import_to_local).pack(side='left', anchor='n',padx=5,pady=5)
             Button(self.cathy_import_dialog.area_buttons, text=STR('Close'), width=14, command=self.cathy_import_dialog.hide ).pack(side='right', anchor='n',padx=5,pady=5)
@@ -1940,8 +2023,9 @@ class Gui:
             self.wii_import_compr_var_int = IntVar()
             self.wii_import_label_var = StringVar()
 
-            self.wii_import_compr_var.set(9)
-            self.wii_import_compr_var_int.set(9)
+            default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+            self.wii_import_compr_var.set(default_compression)
+            self.wii_import_compr_var_int.set(default_compression)
 
             self.wii_import_brief_label=Label(self.wii_import_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False,relief='groove',anchor='w',justify='left')
             self.wii_import_brief_label.grid(row=0,column=0,sticky='news',padx=4,pady=4,columnspan=2)
@@ -1963,6 +2047,7 @@ class Gui:
 
             self.wii_import_separate_cb = Checkbutton(wii_import_frame,text=' ' + STR('Separate record per each disk (not recommended)'),variable=self.wii_import_separate,command = self.wii_import_dialog_name_state)
             self.wii_import_separate_cb.grid(row=0, column=0, sticky='wens',padx=4,pady=4,columnspan=2)
+            self.widget_tooltip(self.wii_import_separate_cb,STR('Create a separate record for every disk.\nThis can create many records.'))
 
             Label(wii_import_frame,text=STR('Common record label:'),bg=self.bg_color,anchor='w').grid(row=1, column=0, sticky='wens',padx=4,pady=4)
             self.wii_import_label_entry = Entry(wii_import_frame,textvariable=self.wii_import_label_var)
@@ -1972,8 +2057,13 @@ class Gui:
 
             (wii_import_frame_compr := LabelFrame(self.wii_import_dialog.area_main,text=STR('Compression (0-22)'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=3,column=0,sticky='news',padx=4,pady=4,columnspan=2)
 
-            Scale(wii_import_frame_compr, variable=self.wii_import_compr_var, orient='horizontal',from_=0, to=22,command=lambda x : self.wii_import_comp_set(),style="TScale").pack(fill='x',side='left',expand=1,padx=2)
-            Label(wii_import_frame_compr, textvariable=self.wii_import_compr_var_int,width=3,bg=self.bg_color,relief='ridge').pack(side='right',padx=2,pady=2)
+            wii_compression_scale=Scale(wii_import_frame_compr, variable=self.wii_import_compr_var, orient='horizontal',from_=0, to=22,command=lambda x : self.wii_import_comp_set(),style="TScale")
+            wii_compression_scale.pack(fill='x',side='left',expand=1,padx=2)
+            wii_compression_value=Label(wii_import_frame_compr, textvariable=self.wii_import_compr_var_int,width=3,bg=self.bg_color,relief='ridge')
+            wii_compression_value.pack(side='right',padx=2,pady=2)
+            import_compression_tooltip=STR('Compression level for this import.\nHigher values reduce file size but take longer.')
+            self.widget_tooltip(wii_compression_scale,import_compression_tooltip)
+            self.widget_tooltip(wii_compression_value,import_compression_tooltip)
 
             Button(self.wii_import_dialog.area_buttons, text=STR('Proceed'), width=14 , command= self.wii_import_to_local).pack(side='left', anchor='n',padx=5,pady=5)
             Button(self.wii_import_dialog.area_buttons, text=STR('Close'), width=14, command=self.wii_import_dialog.hide ).pack(side='right', anchor='n',padx=5,pady=5)
@@ -2013,94 +2103,167 @@ class Gui:
 
             self.settings_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Settings'),pre_show=self.pre_show,post_close=self.post_close)
 
-            self.theme = StringVar()
-
             sfdma = self.settings_dialog.area_main
 
-            lang_frame = Frame(sfdma)
-            lang_frame.grid(row=0, column=0, sticky='news',padx=4,pady=4)
+            general_frame=LabelFrame(sfdma,text=STR('General options'),borderwidth=2,bg=self.bg_color)
+            general_frame.grid(row=0,column=0,sticky='wens',padx=3,pady=3)
 
-            Label(lang_frame,text=STR('Language:'),anchor='w').grid(row=0, column=0, sticky='wens',padx=8,pady=4)
+            language_theme_frame=Frame(general_frame,bg=self.bg_color)
+            language_theme_frame.grid(row=0,column=0,sticky='ew')
+            language_theme_frame.grid_columnconfigure(0,weight=1,uniform='language_theme')
+            language_theme_frame.grid_columnconfigure(1,weight=1,uniform='language_theme')
+
+            language_frame=Frame(language_theme_frame,bg=self.bg_color)
+            language_frame.grid(row=0,column=0,sticky='ew')
+            language_frame.grid_columnconfigure(1,weight=1)
+            language_label=Label(language_frame,text=STR('Language:'),anchor='w',width=10)
+            language_label.grid(row=0,column=0,sticky='w',padx=4,pady=4)
 
             self.lang_var = StringVar()
-            self.lang_cb = Combobox(lang_frame,values=list(langs.lang_dict.keys()),textvariable=self.lang_var,state='readonly',width=16)
-            self.lang_cb.grid(row=0, column=1, sticky='news',padx=4,pady=4)
+            self.lang_cb = Combobox(language_frame,values=list(langs.lang_dict.keys()),textvariable=self.lang_var,state='readonly',width=16)
+            self.lang_cb.grid(row=0,column=1,sticky='ew',padx=4,pady=4)
+            self.lang_cb.bind('<<ComboboxSelected>>', self.settings_language_preview)
+            language_tooltip=STR('Choose the language used by the interface.')
+            self.widget_tooltip(language_label,language_tooltip)
+            self.widget_tooltip(self.lang_cb,language_tooltip)
 
-            Label(lang_frame,text=STR('Theme') + ':',anchor='w').grid(row=0, column=3, sticky='wens',padx=8,pady=4)
+            theme_frame=Frame(language_theme_frame,bg=self.bg_color)
+            theme_frame.grid(row=0,column=1,sticky='ew')
+            theme_frame.grid_columnconfigure(1,weight=1)
+            theme_label=Label(theme_frame,text=STR('Theme') + ':',anchor='w',width=10)
+            theme_label.grid(row=0,column=0,sticky='w',padx=4,pady=4)
             self.theme_var = StringVar()
 
-            self.theme_cb = Combobox(lang_frame,values=list(self.themes_combos.keys()),textvariable=self.theme_var,state='readonly',width=16)
-            self.theme_cb.grid(row=0, column=4, sticky='news',padx=4,pady=4)
+            self.theme_cb = Combobox(theme_frame,values=list(self.themes_combos.keys()),textvariable=self.theme_var,state='readonly',width=16)
+            self.theme_cb.grid(row=0,column=1,sticky='ew',padx=4,pady=4)
+            self.theme_cb.bind('<<ComboboxSelected>>', self.settings_theme_preview)
+            theme_tooltip=STR('Preview the selected theme immediately.')
+            self.widget_tooltip(theme_label,theme_tooltip)
+            self.widget_tooltip(self.theme_cb,theme_tooltip)
 
-            lang_frame.grid_columnconfigure( 2, weight=1)
+            # Closing the dialog with its window close button or Escape should
+            # have the same rollback behavior as the Cancel button.
+            self.settings_dialog.command_on_close = self.settings_cancel
 
-            #self.lang_cb.bind('<<ComboboxSelected>>', self.lang_change)
+            general_frame.grid_columnconfigure(0,weight=1)
+            general_options_frame=Frame(general_frame,bg=self.bg_color)
+            general_options_frame.grid(row=1,column=0,sticky='ew')
+            general_options_frame.grid_columnconfigure(0,weight=1)
 
             self.show_tooltips_help_var = BooleanVar()
-            self.tooltips_help_cb = Checkbutton(sfdma,text=' ' + STR('Show help tooltips'),variable=self.show_tooltips_help_var)
-            self.tooltips_help_cb.grid(row=1, column=0, sticky='news',padx=4,pady=4)
+            self.tooltips_help_cb = Checkbutton(general_options_frame,text=' ' + STR('Show help tooltips'),variable=self.show_tooltips_help_var)
+            self.tooltips_help_cb.grid(row=0,column=0,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.tooltips_help_cb,STR('Show help text when hovering over controls.'))
 
             self.show_tooltips_info_var = BooleanVar()
-            self.tooltips_info_cb = Checkbutton(sfdma,text=' ' + STR('Show info tooltips'),variable=self.show_tooltips_info_var)
-            self.tooltips_info_cb.grid(row=2, column=0, sticky='news',padx=4,pady=4)
+            self.tooltips_info_cb = Checkbutton(general_options_frame,text=' ' + STR('Show info tooltips'),variable=self.show_tooltips_info_var)
+            self.tooltips_info_cb.grid(row=1,column=0,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.tooltips_info_cb,STR('Show extra information in tooltips\nwhen hovering over records and status fields.'))
 
             self.groups_collapsed_var = BooleanVar()
-            self.tooltips_gc = Checkbutton(sfdma,text=' ' + STR('Groups collapsed at startup'),variable=self.groups_collapsed_var)
-            self.tooltips_gc.grid(row=3, column=0, sticky='news',padx=4,pady=4)
-
-            self.scan_hidden_var = BooleanVar()
-            self.scan_hidden_cb = Checkbutton(sfdma,text=' ' + STR('Include hidden files / folders in scan'),variable=self.scan_hidden_var)
-            self.scan_hidden_cb.grid(row=4, column=0, sticky='news',padx=4,pady=4)
-
-            self.check_duplicate_path_var = BooleanVar()
-            self.check_duplicate_path_cb = Checkbutton(sfdma,text=' ' + STR('Propose deletion of records with the same scanned path'),variable=self.check_duplicate_path_var)
-            self.check_duplicate_path_cb.grid(row=5, column=0, sticky='news',padx=4,pady=4)
+            self.tooltips_gc = Checkbutton(general_options_frame,text=' ' + STR('Groups collapsed at startup'),variable=self.groups_collapsed_var)
+            self.tooltips_gc.grid(row=2,column=0,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.tooltips_gc,STR('Collapse grouped records when the application starts.'))
 
             self.column_time_var = BooleanVar()
-            self.column_time_cb = Checkbutton(sfdma,text=' ' + STR('Show \'Time\' column'),variable=self.column_time_var)
-            self.column_time_cb.grid(row=6, column=0, sticky='news',padx=4,pady=4)
+            self.column_time_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Time\' column'),variable=self.column_time_var,command=self.settings_columns_preview)
+            self.column_time_cb.grid(row=3,column=0,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.column_time_cb,STR('Show or hide the modified-time column\nin the record list.'))
 
             self.column_size_var = BooleanVar()
-            self.column_size_cb = Checkbutton(sfdma,text=' ' + STR('Show \'Size\' column'),variable=self.column_size_var)
-            self.column_size_cb.grid(row=7, column=0, sticky='news',padx=4,pady=4)
+            self.column_size_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Size\' column'),variable=self.column_size_var,command=self.settings_columns_preview)
+            self.column_size_cb.grid(row=4,column=0,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.column_size_cb,STR('Show or hide the file-size column\nin the record list.'))
+
+            self.max_subprocesses_var=IntVar()
+            self.max_subprocesses_display_var=IntVar()
+
+            parallel_frame=LabelFrame(sfdma,text=STR('Parallel processing'),borderwidth=2,bg=self.bg_color)
+            parallel_frame.grid(row=2,column=0,sticky='wens',padx=3,pady=3)
+            max_subprocesses_label=Label(parallel_frame,text=STR('Default maximum subprocesses:'),bg=self.bg_color,anchor='w')
+            max_subprocesses_label.grid(row=0,column=0,sticky='w',padx=4,pady=2)
+            max_subprocesses_scale=Scale(parallel_frame,variable=self.max_subprocesses_var,orient='horizontal',from_=1,to=max(1,cpu_count() or 1),length=150,command=self.max_subprocesses_set,style='TScale')
+            max_subprocesses_scale.grid(row=0,column=1,padx=4,pady=2)
+            max_subprocesses_value=Label(parallel_frame,textvariable=self.max_subprocesses_display_var,width=3,bg=self.bg_color,relief='ridge')
+            max_subprocesses_value.grid(row=0,column=2,sticky='e',padx=4,pady=2)
+            max_subprocesses_tooltip=STR('Limits simultaneous subprocesses in search.\nSets the default for Custom Data extraction.\nThe scan dialog can override this value.')
+            self.widget_tooltip(max_subprocesses_label,max_subprocesses_tooltip)
+            self.widget_tooltip(max_subprocesses_scale,max_subprocesses_tooltip)
+            self.widget_tooltip(max_subprocesses_value,max_subprocesses_tooltip)
+            parallel_frame.grid_columnconfigure(0,weight=1)
+
+            compression_frame=LabelFrame(sfdma,text=STR('Data compression'),borderwidth=2,bg=self.bg_color)
+            compression_frame.grid(row=1,column=0,sticky='wens',padx=3,pady=3)
+
+            self.default_compression_var = IntVar()
+            self.default_compression_display_var = IntVar()
+            compression_label=Label(compression_frame,text=STR('Default compression level:'),bg=self.bg_color,anchor='w')
+            compression_label.grid(row=0,column=0,sticky='w',padx=4,pady=2)
+            compression_scale=Scale(compression_frame,variable=self.default_compression_var,orient='horizontal',from_=0,to=22,length=150,command=self.default_compression_set,style='TScale')
+            compression_scale.grid(row=0,column=1,padx=4,pady=2)
+            compression_value=Label(compression_frame,textvariable=self.default_compression_display_var,width=3,bg=self.bg_color,relief='ridge')
+            compression_value.grid(row=0,column=2,sticky='e',padx=4,pady=2)
+            compression_tooltip=STR('Default compression for new records from scans and imports.\nHigher levels make records smaller, but take longer to save.')
+            self.widget_tooltip(compression_label,compression_tooltip)
+            self.widget_tooltip(compression_scale,compression_tooltip)
+            self.widget_tooltip(compression_value,compression_tooltip)
+            compression_frame.grid_columnconfigure(0,weight=1)
+
+            scan_frame=LabelFrame(sfdma,text=STR('Scanning'),borderwidth=2,bg=self.bg_color)
+            scan_frame.grid(row=3,column=0,sticky='wens',padx=3,pady=3)
+
+            self.scan_hidden_var = BooleanVar()
+            self.scan_hidden_cb = Checkbutton(scan_frame,text=' ' + STR('Include hidden files / folders in scan'),variable=self.scan_hidden_var)
+            self.scan_hidden_cb.grid(row=0, column=0, sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.scan_hidden_cb,STR('Include hidden files and folders when scanning.'))
+
+            separator = ';' if windows else ':'
+            exclude_frame=LabelFrame(scan_frame, text=STR("Exclude in scan") + f" (glob expressions, separator sign: '{separator}' )",borderwidth=2,bg=self.bg_color)
+            exclude_frame.grid(row=1,column=0,sticky='wens',padx=3,pady=3,columnspan=3)
+
+            self.exclude_var = StringVar()
+            self.exclude_entry = Entry(exclude_frame,textvariable=self.exclude_var)
+            self.exclude_entry.pack(expand='yes',fill="both",padx=3,pady=3)
+            self.widget_tooltip(self.exclude_entry,STR('Exclude files or folders matching these patterns\nfrom scans.'))
+            scan_frame.grid_columnconfigure(0,weight=1)
+
+            self.check_duplicate_path_var = BooleanVar()
+            self.check_duplicate_path_cb = Checkbutton(scan_frame,text=' ' + STR('Ask before replacing records with the same scanned path'),variable=self.check_duplicate_path_var)
+            self.check_duplicate_path_cb.grid(row=3, column=0, sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.check_duplicate_path_cb,STR('Ask before replacing records that already use\nthis scan path.'))
 
             find_frame=LabelFrame(sfdma, text=STR("Searching"),borderwidth=2,bg=self.bg_color)
-            find_frame.grid(row=8, column=0,sticky='wens',padx=3,pady=3)
+            find_frame.grid(row=4, column=0,sticky='wens',padx=3,pady=3)
 
             self.search_after_action_var = BooleanVar()
             self.search_after_action0_cb = Radiobutton(find_frame,text=' ' + STR('Close dialog after searching'),variable=self.search_after_action_var,value=0)
             self.search_after_action0_cb.grid(row=0, column=0, sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.search_after_action0_cb,STR('Close the search dialog when searching finishes.'))
 
             self.search_after_action1_cb = Radiobutton(find_frame,text=' ' + STR('Show results dialog after searching'),variable=self.search_after_action_var,value=1)
             self.search_after_action1_cb.grid(row=1, column=0, sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.search_after_action1_cb,STR('Show the results dialog after searching finishes.'))
 
             self.select_found_var = BooleanVar()
             self.select_found_cb = Checkbutton(find_frame,text=' ' + STR('Select first found item after searching'),variable=self.select_found_var)
             self.select_found_cb.grid(row=2, column=0, sticky='news',padx=0,pady=4)
+            self.widget_tooltip(self.select_found_cb,STR('Select the first matching item after a search.'))
 
             self.expand_search_results_var = BooleanVar()
             self.expand_search_results_cb = Checkbutton(find_frame,text=' ' + STR('Expand record on search results dialog'),variable=self.expand_search_results_var)
             self.expand_search_results_cb.grid(row=3, column=0, sticky='news',padx=0,pady=4)
+            self.widget_tooltip(self.expand_search_results_cb,STR('Expand records containing matches in the results dialog.'))
 
-            sfdma.grid_columnconfigure( 0, weight=1)
-            sfdma.grid_rowconfigure( 10, weight=1)
-
-            separator = ';' if windows else ':'
-            exclude_frame=LabelFrame(sfdma, text=STR("Exclude in scan") + f" (glob expressions, separator sign: '{separator}' )",borderwidth=2,bg=self.bg_color)
-            exclude_frame.grid(row=9,column=0,sticky='wens',padx=3,pady=3)
-
-            self.exclude_var = StringVar()
-
-            self.exclude_entry = Entry(exclude_frame,textvariable=self.exclude_var)
-            self.exclude_entry.pack(expand='yes',fill="both",padx=3,pady=3)
+            sfdma.grid_columnconfigure(0,weight=1)
+            sfdma.grid_rowconfigure(6,weight=1)
 
             bfr=Frame(self.settings_dialog.area_main,bg=self.bg_color)
 
-            bfr.grid(row=10,column=0)
+            bfr.grid(row=5,column=0)
 
             Button(bfr, text=STR('Set defaults'),width=16, command=self.settings_reset).pack(side='left', anchor='n',padx=5,pady=5)
             Button(bfr, text='OK', width=16, command=self.settings_ok ).pack(side='left', anchor='n',padx=5,pady=5,fill='both')
-            self.cancel_button=Button(bfr, text=STR('Cancel'), width=16 ,command=self.settings_dialog.hide )
+            self.cancel_button=Button(bfr, text=STR('Cancel'), width=16 ,command=self.settings_cancel )
             self.cancel_button.pack(side='right', anchor='n',padx=5,pady=5)
 
             self.settings_dialog_created = True
@@ -2115,11 +2278,14 @@ class Gui:
                 (self.column_size_var,CFG_KEY_column_size),
                 (self.select_found_var,CFG_KEY_select_found),
                 (self.search_after_action_var,CFG_KEY_after_action),
-                (self.expand_search_results_var,CFG_KEY_expand_search_results)
+                (self.expand_search_results_var,CFG_KEY_expand_search_results),
+                (self.default_compression_var,CFG_KEY_DEFAULT_COMPRESSION_LEVEL),
+                (self.max_subprocesses_var,CFG_KEY_MAX_SUBPROCESSES),
             ]
 
             self.settings_str = [
-                (self.theme,CFG_THEME),
+                (self.lang_var,CFG_LANG),
+                (self.theme_var,CFG_THEME),
                 (self.exclude_var,CFG_EXCLUDE)
             ]
 
@@ -2133,15 +2299,235 @@ class Gui:
         self.select_found_var.set(self.cfg.get(CFG_KEY_select_found))
         self.search_after_action_var.set(self.cfg.get(CFG_KEY_after_action))
         self.expand_search_results_var.set(self.cfg.get(CFG_KEY_expand_search_results))
+        default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+        self.default_compression_var.set(default_compression)
+        self.default_compression_display_var.set(default_compression)
+        max_subprocesses=self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)
+        self.max_subprocesses_var.set(max_subprocesses)
+        self.max_subprocesses_display_var.set(max_subprocesses)
         self.lang_var.set(self.cfg_get(CFG_LANG))
         self.theme_var.set(self.cfg_get(CFG_THEME))
         self.exclude_var.set(self.cfg_get(CFG_EXCLUDE))
 
         return self.settings_dialog
 
+    def default_compression_set(self,value):
+        self.default_compression_display_var.set(int(float(value)))
+
+    def max_subprocesses_set(self,value):
+        self.max_subprocesses_display_var.set(int(float(value)))
+
+    def settings_columns_preview(self):
+        displaycolumns=tuple(
+            column
+            for column,variable in (
+                ('size_h',self.column_size_var),
+                ('ctime_h',self.column_time_var),
+            )
+            if variable.get()
+        )
+        if tuple(self.tree['displaycolumns'])!=displaycolumns:
+            self.tree['displaycolumns']=displaycolumns
+            self.real_display_columns=('#0',)+displaycolumns
+            self.update_main_column_width()
+
     def settings_reset(self):
         _ = {var.set(cfg_defaults[key]) for var,key in self.settings}
         _ = {var.set(cfg_defaults[key]) for var,key in self.settings_str}
+        self.default_compression_display_var.set(cfg_defaults[CFG_KEY_DEFAULT_COMPRESSION_LEVEL])
+        self.max_subprocesses_display_var.set(cfg_defaults[CFG_KEY_MAX_SUBPROCESSES])
+        self.settings_language_preview()
+        self.settings_theme_preview()
+        self.settings_columns_preview()
+
+    def translate_existing_ui(self,old_language,new_language):
+        translations={}
+        ambiguous=set()
+        for source_text in langs.STR_DICT:
+            old_text=langs.STR(source_text,old_language)
+            new_text=langs.STR(source_text,new_language)
+            if not old_text or old_text==new_text or old_text in ambiguous:
+                continue
+            previous=translations.get(old_text)
+            if previous is not None and previous!=new_text:
+                translations.pop(old_text,None)
+                ambiguous.add(old_text)
+            else:
+                translations[old_text]=new_text
+
+        ordered_translations=sorted(translations.items(),key=lambda item:len(item[0]),reverse=True)
+
+        def translate_text(value):
+            if not isinstance(value,str) or not value:
+                return value
+            if value in translations:
+                return translations[value]
+            for old_text,new_text in ordered_translations:
+                pattern=r'(?<!\w)' + re.escape(old_text) + r'(?!\w)'
+                value=re.sub(pattern,lambda _match: new_text,value)
+            return value
+
+        visited=set()
+
+        def update_menu(menu):
+            menu_id=str(menu)
+            if menu_id in visited:
+                return
+            visited.add(menu_id)
+            try:
+                last_index=menu.index('end')
+            except Exception:
+                return
+            if last_index is None:
+                return
+            for index in range(last_index+1):
+                try:
+                    item_type=menu.type(index)
+                    if item_type in ('command','checkbutton','radiobutton','cascade'):
+                        old_label=menu.entrycget(index,'label')
+                        new_label=translate_text(old_label)
+                        if new_label!=old_label:
+                            menu.entryconfigure(index,label=new_label)
+                    if item_type=='cascade':
+                        menu_path=menu.entrycget(index,'menu')
+                        if menu_path:
+                            update_menu(menu.nametowidget(menu_path))
+                except Exception:
+                    continue
+
+        def update_widget(widget):
+            widget_id=str(widget)
+            if widget_id in visited:
+                return
+            visited.add(widget_id)
+
+            try:
+                old_text=widget.cget('text')
+                new_text=translate_text(old_text)
+                if new_text!=old_text:
+                    widget.configure(text=new_text)
+            except Exception:
+                pass
+
+            try:
+                if widget.winfo_class()=='Toplevel':
+                    old_title=widget.title()
+                    new_title=translate_text(old_title)
+                    if new_title!=old_title:
+                        widget.title(new_title)
+            except Exception:
+                pass
+
+            try:
+                if widget.winfo_class()=='Text':
+                    old_contents=widget.get('1.0','end-1c')
+                    new_contents=translate_text(old_contents)
+                    if new_contents!=old_contents:
+                        old_state=widget.cget('state')
+                        widget.configure(state='normal')
+                        widget.delete('1.0','end')
+                        widget.insert('1.0',new_contents)
+                        widget.configure(state=old_state)
+            except Exception:
+                pass
+
+            if isinstance(widget,Treeview):
+                try:
+                    columns=('#0',)+tuple(widget['columns'])
+                    for column in columns:
+                        heading_text=widget.heading(column,'text')
+                        new_heading_text=translate_text(heading_text)
+                        if new_heading_text!=heading_text:
+                            widget.heading(column,text=new_heading_text)
+                    if widget is self.tree:
+                        for column,heading_text in tuple(self.org_label.items()):
+                            self.org_label[column]=translate_text(heading_text)
+                except Exception:
+                    pass
+
+            try:
+                menu_path=widget.cget('menu')
+                if menu_path:
+                    update_menu(widget.nametowidget(menu_path))
+            except Exception:
+                pass
+
+            try:
+                for child in widget.winfo_children():
+                    update_widget(child)
+            except Exception:
+                pass
+
+        update_widget(self.main)
+        for dialog in (self.__dict__.get(name) for name in self.__dict__):
+            dialog_widget=getattr(dialog,'widget',None)
+            if dialog_widget is not None:
+                update_widget(dialog_widget)
+            dialog_message=getattr(dialog,'message',None)
+            if isinstance(dialog_message,str):
+                try:
+                    dialog.message=translate_text(dialog_message)
+                except Exception:
+                    pass
+        for value in self.__dict__.values():
+            if isinstance(value,Menu):
+                update_menu(value)
+
+        for key,message in tuple(self.tooltip_message.items()):
+            self.tooltip_message[key]=translate_text(message)
+        translated_tooltips={}
+        translated_tooltip_types={}
+        for (widget,message),is_info in tuple(self.type_info_or_help.items()):
+            translated_message=translate_text(message)
+            translated_tooltips[widget]=translated_message
+            translated_tooltip_types[widget,translated_message]=is_info
+        self.widget_tooltip_text.update(translated_tooltips)
+        self.type_info_or_help=translated_tooltip_types
+        if hasattr(self,'status_find_tooltip_default'):
+            self.status_find_tooltip_default=translate_text(self.status_find_tooltip_default)
+
+    def settings_language_preview(self,event=None):
+        selected_language=self.lang_var.get()
+        if selected_language not in langs.lang_dict:
+            return
+        current_language=langs.lang_id
+        if selected_language==current_language:
+            return
+        langs.set(selected_language)
+        self.translate_existing_ui(current_language,selected_language)
+
+    def settings_theme_preview(self,event=None):
+        selected_theme=self.theme_var.get()
+        if selected_theme not in self.themes_combos:
+            return
+        try:
+            if selected_theme!=self.current_theme_label:
+                self.apply_theme(selected_theme)
+        except Exception as e:
+            print('cannot preview theme')
+            print(e)
+            self.theme_var.set(self.current_theme_label)
+
+    def settings_cancel(self):
+        original_language=getattr(self,'settings_language_original',self.cfg_get(CFG_LANG))
+        if original_language in langs.lang_dict and original_language!=langs.lang_id:
+            active_language=langs.lang_id
+            langs.set(original_language)
+            self.translate_existing_ui(active_language,original_language)
+        self.lang_var.set(original_language)
+        original_theme=getattr(self,'settings_theme_original',self.cfg_get(CFG_THEME))
+        if original_theme in self.themes_combos and original_theme!=self.current_theme_label:
+            self.apply_theme(original_theme)
+        self.theme_var.set(original_theme)
+        original_columns=getattr(
+            self,
+            'settings_column_visibility_original',
+            (self.cfg.get(CFG_KEY_column_time),self.cfg.get(CFG_KEY_column_size)),
+        )
+        self.column_time_var.set(original_columns[0])
+        self.column_size_var.set(original_columns[1])
+        self.settings_columns_preview()
+        self.settings_dialog.hide(True)
 
     def update_main_column_width(self):
         tree=self.tree
@@ -2154,21 +2540,178 @@ class Gui:
 
         tree.column('#0', width=width)
 
+    @staticmethod
+    def theme_variant_name(style,theme_name):
+        variant_name=f'librer_{theme_name}'
+        if variant_name not in style.theme_names():
+            style.theme_create(variant_name,parent=theme_name)
+        return variant_name
+
+    def theme_background_color(self,style):
+        candidates=[]
+        for style_name in ('TFrame','TLabel','TButton','.'):
+            try:
+                candidates.append(style.lookup(style_name,'background'))
+            except Exception:
+                continue
+        try:
+            candidates.append(self.main.cget('background'))
+        except Exception:
+            pass
+        candidates.append('#d9d9d9')
+        for color in candidates:
+            if not color:
+                continue
+            try:
+                self.main.winfo_rgb(color)
+            except Exception:
+                continue
+            return color
+        return '#d9d9d9'
+
+    def apply_theme(self,theme_label):
+        theme_name,black_theme=self.themes_combos[theme_label]
+        style=self.ttk_style
+        old_bg_color=self.bg_color
+        old_bg_content=self.bg_content
+        old_fg_content=self.fg_content
+
+        self.active_ttk_theme=self.theme_variant_name(style,theme_name)
+        style.theme_use(self.active_ttk_theme)
+        self.bg_color=self.theme_background_color(style)
+        tree_heading_font=style.lookup('Treeview','font') or 'TkDefaultFont'
+
+        if black_theme:
+            bg_focus='dark green'
+            bg_sel='gray30'
+            self.bg_content='black'
+            self.fg_content='white'
+            self.col_found='tomato'
+            self.col_record='azure'
+            self.col_record_raw='ghost white'
+        else:
+            bg_focus='pale green'
+            bg_sel='#AAAAAA'
+            self.bg_content='white'
+            self.fg_content='black'
+            self.col_found='red'
+            self.col_record='green4'
+            self.col_record_raw='gray'
+
+        style.configure('TButton',anchor='center',background=self.bg_color,foreground='black',font='TkDefaultFont',padding=(4,1),borderwidth=1)
+        style.map('TButton',background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)],relief=[('disabled','flat'),('','raised')],foreground=[('disabled','gray'),('!disabled','black')])
+        style.configure('Toolbutton',background=self.bg_color,foreground='black',font='TkDefaultFont',padding=1)
+        style.map('Toolbutton',background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)],foreground=[('disabled','gray'),('!disabled','black')])
+        style.configure('TCheckbutton',background=self.bg_color,foreground='black',font='TkDefaultFont',anchor='center',padding=(4,0,4,0))
+        style.map('TCheckbutton',background=[('disabled',self.bg_color),('active',self.bg_color),('',self.bg_color)],indicatorbackground=[('disabled',self.bg_color),('','white')],indicatorforeground=[('disabled','darkgray'),('','black')],relief=[('disabled','flat'),('','sunken')],foreground=[('disabled','gray'),('!disabled','black')])
+        style.configure('TRadiobutton',background=self.bg_color)
+        style.configure('TMenubutton',background=self.bg_color,foreground='black')
+        style.map('TMenubutton',background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)])
+        style.map('TMenubutton',foreground=[('disabled','gray'),('!disabled','black')])
+        style.map('TEntry',foreground=[('disabled','darkgray'),('','black')],relief=[('disabled','flat'),('','sunken')],borderwidth=[('disabled',0),('',2)],fieldbackground=[('disabled',self.bg_color),('','white')])
+        style.map('Treeview.Heading',relief=[('','raised')])
+        style.configure('Treeview',rowheight=self.rowhight,fieldbackground=self.bg_content,background=self.bg_color,borderwidth=0,foreground=self.fg_content)
+        style.configure('TScale',background=self.bg_color)
+        style.configure('TScale.slider',background=self.bg_color)
+        style.configure('TScale.Horizontal.TScale',background=self.bg_color)
+        style.map('Treeview',background=[('focus',bg_focus),('selected',bg_sel),('',self.bg_content)])
+        style.configure('TCombobox',font='TkDefaultFont',padding=(3,1))
+        try:
+            style.element_create('Treeheading.border','from','default')
+        except Exception:
+            pass
+        try:
+            style.layout('Treeview.Heading',[
+                ('Treeheading.cell',{'sticky':'nswe'}),
+                ('Treeheading.border',{'sticky':'nswe','children':[
+                    ('Treeheading.padding',{'sticky':'nswe','children':[
+                        ('Treeheading.image',{'side':'right','sticky':''}),
+                        ('Treeheading.text',{'sticky':'we'}),
+                    ]}),
+                ]}),
+            ])
+        except Exception:
+            pass
+        style.configure('Treeview.Heading',background=self.bg_color,foreground='black',relief='groove',font=tree_heading_font,padding=(4,2))
+        style.map('Treeview.Heading',relief=[('active','raised'),('pressed','sunken')])
+        style.configure('Treeview',background=self.bg_color,relief='flat',borderwidth=0)
+
+        def refresh_widget_colors(widget):
+            is_ttk_widget=type(widget).__module__.endswith('.ttk')
+            if not is_ttk_widget:
+                for option in ('background','bg'):
+                    try:
+                        current_color=widget.cget(option)
+                    except Exception:
+                        continue
+                    if current_color==old_bg_content:
+                        new_color=self.bg_content
+                    elif current_color==old_bg_color:
+                        new_color=self.bg_color
+                    else:
+                        continue
+                    try:
+                        widget.configure(**{option:new_color})
+                    except Exception:
+                        pass
+                    break
+
+                for option in ('foreground','fg'):
+                    try:
+                        if widget.cget(option)==old_fg_content:
+                            widget.configure(**{option:self.fg_content})
+                            break
+                    except Exception:
+                        continue
+
+            try:
+                children=widget.winfo_children()
+            except Exception:
+                children=()
+            for child in children:
+                refresh_widget_colors(child)
+
+        refresh_widget_colors(self.main)
+        for menu_button in (getattr(self,'file_button',None),getattr(self,'help_button',None)):
+            if menu_button is not None:
+                try:
+                    menu_button.configure(
+                        bg=self.bg_color, activebackground=self.bg_color,
+                        fg='black', activeforeground='black',
+                    )
+                except Exception:
+                    pass
+        for menu in (getattr(self,'file_cascade',None),getattr(self,'help_cascade',None)):
+            if menu is not None:
+                try:
+                    menu.configure(
+                        bg=self.bg_color, fg='black',
+                        activebackground=self.bg_color,
+                        activeforeground='black',
+                    )
+                except Exception:
+                    pass
+        for value in self.__dict__.values():
+            if getattr(value,'bg_color',None)==old_bg_color:
+                value.bg_color=self.bg_color
+
+        self.tree.tag_configure(self.RECORD_RAW,foreground=self.col_record_raw)
+        self.tree.tag_configure(self.RECORD,foreground=self.col_record)
+        self.tree.tag_configure(self.FOUND,foreground=self.col_found)
+        self.current_theme_label=theme_label
+
     def settings_ok(self):
-        need_restart=False
-
-        if self.cfg_get(CFG_LANG)!=self.lang_var.get():
-            new_val = self.lang_var.get()
-            self.cfg.set(CFG_LANG,new_val)
-            self.get_info_dialog_on_settings().show(STR('Language Changed'),STR('Application restart required\nfor changes to take effect',new_val) + '\n\n' + STR('Translations are made using AI\nIf any corrections are necessary,\nplease contact the author.',new_val) )
-
-            need_restart=True
+        selected_language=self.lang_var.get()
+        if selected_language in langs.lang_dict and selected_language!=langs.lang_id:
+            self.settings_language_preview()
+        self.settings_columns_preview()
+        if self.cfg_get(CFG_LANG)!=selected_language:
+            self.cfg.set(CFG_LANG,selected_language)
 
         if self.cfg_get(CFG_THEME)!=self.theme_var.get():
-            self.cfg.set(CFG_THEME,self.theme_var.get())
-
-            if not need_restart:
-                self.get_info_dialog_on_settings().show(STR('Theme Changed'),STR('Application restart required\nfor changes to take effect'))
+            selected_theme=self.theme_var.get()
+            self.apply_theme(selected_theme)
+            self.cfg.set(CFG_THEME,selected_theme)
 
         if self.cfg_get(CFG_EXCLUDE)!=self.exclude_var.get():
             self.cfg.set(CFG_EXCLUDE,self.exclude_var.get())
@@ -2185,38 +2728,20 @@ class Gui:
         if self.cfg.get(CFG_KEY_include_hidden)!=self.scan_hidden_var.get():
             self.cfg.set(CFG_KEY_include_hidden,self.scan_hidden_var.get())
 
+        if self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)!=self.default_compression_var.get():
+            self.cfg.set(CFG_KEY_DEFAULT_COMPRESSION_LEVEL,self.default_compression_var.get())
+
+        if self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)!=self.max_subprocesses_var.get():
+            self.cfg.set(CFG_KEY_MAX_SUBPROCESSES,self.max_subprocesses_var.get())
+
         if self.cfg.get(CFG_KEY_check_duplicate_path)!=self.check_duplicate_path_var.get():
             self.cfg.set(CFG_KEY_check_duplicate_path,self.check_duplicate_path_var.get())
 
-        cols_change=False
-        tree=self.tree
         if self.cfg.get(CFG_KEY_column_time)!=self.column_time_var.get():
             self.cfg.set(CFG_KEY_column_time,self.column_time_var.get())
-            displaycolumns=tree["displaycolumns"]
-            real_display_columns=self.real_display_columns
-            if self.column_time_var.get():
-                tree["displaycolumns"]=tuple(set(displaycolumns).union(['ctime_h']) )
-            else:
-                tree["displaycolumns"]=tuple(set(displaycolumns) - set(['ctime_h']) )
-
-            self.real_display_columns=tuple(['#0'] + list(tree["displaycolumns"]) )
-            cols_change=True
 
         if self.cfg.get(CFG_KEY_column_size)!=self.column_size_var.get():
             self.cfg.set(CFG_KEY_column_size,self.column_size_var.get())
-
-            displaycolumns=tree["displaycolumns"]
-            real_display_columns=self.real_display_columns
-            if self.column_size_var.get():
-                tree["displaycolumns"]=tuple(set(displaycolumns).union(['size_h']) )
-            else:
-                tree["displaycolumns"]=tuple(set(displaycolumns) - set(['size_h']) )
-
-            self.real_display_columns=tuple(['#0'] + list(tree["displaycolumns"]) )
-            cols_change=True
-
-        if cols_change:
-            self.update_main_column_width()
 
         if self.cfg.get(CFG_KEY_select_found)!=self.select_found_var.get():
             self.cfg.set(CFG_KEY_select_found,self.select_found_var.get())
@@ -2227,7 +2752,8 @@ class Gui:
         if self.cfg.get(CFG_KEY_expand_search_results)!=self.expand_search_results_var.get():
             self.cfg.set(CFG_KEY_expand_search_results,self.expand_search_results_var.get())
 
-        self.settings_dialog.hide()
+        self.cfg.write()
+        self.settings_dialog.hide(True)
 
     find_dialog_created = False
     @restore_status_line
@@ -2569,7 +3095,7 @@ class Gui:
             results_tree = self.results_tree = Treeview(treeframe,takefocus=True,show=('tree','headings') )
             results_tree.pack(side='left',fill='both',expand=1)
 
-            results_tree["columns"]=('data','size','size_h','ctime','ctime_h')
+            results_tree["columns"]=('data','size','size_h','ctime','ctime_h','index')
             results_tree["displaycolumns"]=('size_h','ctime_h')
 
             #results_tree["columns"]=('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
@@ -2640,9 +3166,7 @@ class Gui:
         self.finder_wrapper_show(False)
 
     def find_results_close(self):
-        #self.found_item_to_data={}
         self.search_results_dialog.hide()
-
 
     about_dialog_created = False
     @restore_status_line
@@ -3033,7 +3557,7 @@ class Gui:
             for filename in import_filenames:
                 data = self.vvv_import(filename)
 
-                compr=9
+                compression_level=self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
                 info=f'Imported from VVV CSV: {filename}'
                 #\n----------------+------------------------------------------------------------------------------------------------\n  creation time : {m_timeStr}\n  device        : {m_strDevice}\n  volume        : {m_strVolume}\n  alias         : {m_strAlias}\n  serial number : {m_dwSerialNumber}\n  comment       : {m_strComment}\n  free size     : {m_fFreeSize}\n  archive       : {m_sArchive}\n----------------+------------------------------------------------------------------------------------------------'
 
@@ -3041,7 +3565,7 @@ class Gui:
 
                 for volumename,volumeset in data.items():
                     try:
-                        sub_res = librer_core.import_records_vvv(postfix,label,volumename,volumeset,info,self.single_record_show,group)
+                        sub_res = librer_core.import_records_vvv(compression_level,postfix,label,volumename,volumeset,info,self.single_record_show,group)
                     except Exception as e1x:
                         print('e1x:',e1x)
 
@@ -3124,6 +3648,9 @@ class Gui:
                 return
 
             dialog = self.get_cathy_import_dialog()
+            default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+            self.cathy_import_compr_var.set(default_compression)
+            self.cathy_import_compr_var_int.set(default_compression)
 
             if len(import_filenames)>1:
                 self.cathy_import_label_var.set('cathy-imported-multiple-files')
@@ -3135,7 +3662,7 @@ class Gui:
 
             dialog.show()
 
-            compr = self.cathy_import_compr_var.get()
+            compression_level = self.cathy_import_compr_var.get()
 
             if self.cathy_import_dialog_do_it:
                 postfix=0
@@ -3153,7 +3680,7 @@ class Gui:
                         label=path_splitext(basename(filename))[0]
 
                         postfix_str = ('00' + str(postfix))[-3:]
-                        sub_res = librer_core.import_records_caf_do(compr,postfix_str,label,caf_names_dict,self.single_record_show,filenames_set,caf_info,group)
+                        sub_res = librer_core.import_records_caf_do(compression_level,postfix_str,label,caf_names_dict,self.single_record_show,filenames_set,caf_info,group)
                         postfix+=1
 
                     self.find_clear()
@@ -3185,7 +3712,7 @@ class Gui:
 
                     caf_info_str_main=get_nice_table(caf_info)
                     caf_info_str="================ Multiple Cathy database import ================\n" + caf_info_str_main[0] + "\n\n" + '\n'.join(caf_info_str_main[1:])
-                    sub_res = librer_core.import_records_caf_do_multi(compr,label,caf_names_dict_dict,self.single_record_show,filenames_set_multi,caf_info_str,group)
+                    sub_res = librer_core.import_records_caf_do_multi(compression_level,label,caf_names_dict_dict,self.single_record_show,filenames_set_multi,caf_info_str,group)
 
     def wii_import_to_local(self):
         self.wii_import_dialog_do_it=True
@@ -3257,6 +3784,9 @@ class Gui:
             else:
                 ###########################
                 dialog = self.get_wii_import_dialog()
+                default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+                self.wii_import_compr_var.set(default_compression)
+                self.wii_import_compr_var_int.set(default_compression)
 
                 if len(import_filenames)>1:
                     self.wii_import_label_var.set('WII-imported-multiple-files')
@@ -3268,7 +3798,7 @@ class Gui:
 
                 dialog.show()
 
-                compr = self.wii_import_compr_var.get()
+                compression_level = self.wii_import_compr_var.get()
 
                 if self.wii_import_dialog_do_it:
                     postfix=0
@@ -3282,7 +3812,7 @@ class Gui:
                             label = disk_name
                             postfix_str = ('00' + str(postfix))[-3:]
 
-                            sub_res = librer_core.import_records_wii_do(compr,postfix_str,label,quant_files,quant_folders,filenames_set_per_disk[disk_name],wii_path_tuple_to_data_curr,wii_paths_dict_per_disk[disk_name],cd_set_per_disk[disk_name],self.single_record_show,group)
+                            sub_res = librer_core.import_records_wii_do(compression_level,postfix_str,label,quant_files,quant_folders,filenames_set_per_disk[disk_name],wii_path_tuple_to_data_curr,wii_paths_dict_per_disk[disk_name],cd_set_per_disk[disk_name],self.single_record_show,group)
                             postfix+=1
                             if sub_res:
                                 res.append(sub_res)
@@ -3300,7 +3830,7 @@ class Gui:
                         label = self.wii_import_label_var.get()
                         self.status(f'importing {label} ... ')
 
-                        res = librer_core.import_records_wii_do(compr,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,self.single_record_show,group)
+                        res = librer_core.import_records_wii_do(compression_level,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,self.single_record_show,group)
 
                         if res:
                             self.info_dialog_on_main.show(STR('Where Is It? Import failed'),res)
@@ -3327,7 +3857,11 @@ class Gui:
 
         if import_filenames := askopenfilenames(initialdir=self.last_dir,parent = self.main,title=STR('Choose record files to import') + ' ' + postfix, defaultextension=".dat",filetypes=[(STR("Dat Files"),"*.dat"),(STR("All Files"),"*")]):
             self.last_dir = dirname(import_filenames[0])
-            if import_res := librer_core.import_records(import_filenames,self.single_record_show,group):
+            def update_import_progress(current,total):
+                self.status(f'{STR("Importing records")}: {fnumber(current)}/{fnumber(total)}')
+
+            compression_level = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+            if import_res := librer_core.import_records(import_filenames,self.single_record_show,group,update_import_progress,compression_level=compression_level):
                 self.info_dialog_on_main.show(STR('Import failed'),import_res)
             else:
                 #self.info_dialog_on_main.show('Import','Successful.')
@@ -3369,15 +3903,10 @@ class Gui:
     def motion_on_widget(self,event,message=None):
         widget = event.widget
 
-        try:
-            if self.type_info_or_help[widget,message] is False:
-                #info
-                allowed=self.cfg_get(CFG_KEY_SHOW_TOOLTIPS_INFO)
-            else:
-                #help
-                allowed=self.cfg_get(CFG_KEY_SHOW_TOOLTIPS_HELP)
-        except:
-            allowed=False
+        if self.widget_tooltip_types.get(widget,True) is False:
+            allowed=self.cfg_get(CFG_KEY_SHOW_TOOLTIPS_INFO)
+        else:
+            allowed=self.cfg_get(CFG_KEY_SHOW_TOOLTIPS_HELP)
 
         if allowed:
             if message:
@@ -3488,15 +4017,24 @@ class Gui:
                             tooltip_list.append(STR('subpath') + f'   : {subpath}')
 
 
-                            if item in self.item_to_data:
-                                data_tuple = self.item_to_data[item]
-                                (entry_name,code,size,mtime) = data_tuple[0:4]
+                            if item in self.item_to_data_index:
+                                #data_tuple = self.item_to_data_index[item]
+
+                                #(entry_name,code,size,mtime) = data_tuple[0:4]
+
+                                data_index = self.item_to_data_index[item]
+
+                                entry_name = record.fs_names[data_index]
+                                code = record.fs_codes[data_index]
+                                size = record.fs_sizes[data_index]
+                                mtime = record.fs_times[data_index]
+
                                 if size:
                                     size_formatted = f"{size:,}".replace(",", " ")
 
                                     tooltip_list.append(STR('size   ') + f'   : {bytes_to_str(size)} ({size_formatted} B)')
 
-                                code = data_tuple[1]
+                                #code = data_tuple[1]
                                 is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode[code]
 
                                 if is_symlink:
@@ -3589,8 +4127,9 @@ class Gui:
         try:
             self.menu_state_stack_pop()
             if not self.menu_state_stack:
-                norm(STR("File"))
-                norm(STR("Help"))
+                norm('File')
+                norm('Help')
+            self.toolbar_refresh()
         except Exception as e:
             l_error(e)
 
@@ -3598,9 +4137,44 @@ class Gui:
         disable = self.menubar_disable
 
         self.menu_state_stack_append('x')
-        disable(STR("File"))
-        disable(STR("Help"))
+        disable('File')
+        disable('Help')
+        self.toolbar_refresh()
         #self.menubar.update()
+
+    def toolbar_refresh(self):
+        if not hasattr(self,'toolbar_buttons'):
+            return
+
+        busy=bool(self.block_processing_stack)
+        records_available=bool(librer_core.records)
+        item=self.tree.focus() if hasattr(self,'tree') else ''
+        is_record=bool(item and (self.tree.tag_has(self.RECORD_RAW,item) or self.tree.tag_has(self.RECORD,item))) if item else False
+        is_group=bool(item and self.tree.tag_has(self.GROUP,item)) if item else False
+        can_select_record=bool(is_record and self.current_record)
+        groups_available=bool(librer_core.groups)
+
+        button_states={
+            'new':'normal',
+            'import':'normal',
+            'new_group':'normal',
+            'assign_group':'normal' if can_select_record and groups_available else 'disabled',
+            'find':'normal' if records_available else 'disabled',
+            'export':'normal' if can_select_record else 'disabled',
+            'info':'normal' if can_select_record else 'disabled',
+            'delete':'normal' if can_select_record or (is_group and self.current_group) else 'disabled',
+            'about':'normal',
+            'homepage':'normal',
+            'license':'normal',
+        }
+
+        if busy:
+            button_states={key:'disabled' for key in button_states}
+
+        for key,state in button_states.items():
+            button=self.toolbar_buttons.get(key)
+            if button:
+                button.configure(state=state)
 
     def delete_window_wrapper(self):
         if not self.block_processing_stack:
@@ -3633,6 +4207,14 @@ class Gui:
     @block
     def settings_show(self):
         dialog = self.get_settings_dialog()
+        self.settings_language_original=self.cfg_get(CFG_LANG)
+        self.settings_theme_original=self.cfg_get(CFG_THEME)
+        self.settings_column_visibility_original=(
+            self.cfg.get(CFG_KEY_column_time),
+            self.cfg.get(CFG_KEY_column_size),
+        )
+        self.lang_var.set(self.settings_language_original)
+        self.theme_var.set(self.settings_theme_original)
 
         dialog.show(STR('Settings'))
 
@@ -3699,7 +4281,6 @@ class Gui:
         except:
             pass
 
-
     def set_found(self):
         self_tree_get_children = self.tree.get_children
         self_tree_item = self.tree.item
@@ -3714,12 +4295,23 @@ class Gui:
             nodes_set_pop = nodes_set.pop
             nodes_set_add = nodes_set.add
 
-            res_items = [ res_item for res_item,res_size,res_mtime in record.find_results ]
+            #data_index = self.item_to_data_index[item]
+            #res_items = [ res_item for res_item,res_size,res_mtime in record.find_results ]
+            find_results_indexes = [find_result[3] for find_result in record.find_results]
+            #print(f'\n{record.find_results=}')
+            #print(f'{res_indexes=},{type(res_indexes[0])}')
+
+            #res_items = [ item for item in nodes_set if self.item_to_data_index.get(item,'') in res_indexes ]
+            #print(f'{res_items=}')
 
             while nodes_set:
                 item=nodes_set_pop()
 
-                if tuple(self.get_item_record(item)[2]) in res_items:
+                data_index=self.item_to_data_index.get(item,None)
+                #print('  test:',item,data_index,type(data_index))
+
+                #if tuple(self.get_item_record(item)[2]) in res_items:
+                if data_index and int(data_index) in find_results_indexes:
                     tags=self_tree_item(item,'tags')
 
                     self_tree_item(item,tags=list(tags) + [self_FOUND])
@@ -3744,6 +4336,7 @@ class Gui:
         if report_file_name := asksaveasfilename(parent = self.find_dialog.widget, initialfile = 'librer_search_report.txt',defaultextension=".txt",filetypes=[(STR("All Files"),"*.*"),(STR("Text Files"),"*.txt")]):
             self.status('saving file "%s" ...' % str(report_file_name))
 
+            sep_join = sep.join
             with open(report_file_name,'w') as report_file:
                 report_file_write = report_file.write
 
@@ -3751,8 +4344,9 @@ class Gui:
                 for record in librer_core.records:
                     if record.find_results:
                         report_file_write(f'record:{librer_core.get_record_name(record)}\n')
-                        for res_item,res_size,res_mtime in record.find_results:
-                            report_file_write(f'  {sep.join(res_item)}\n')
+                        #for path_tuple,res_size,res_mtime,index in record.find_results:
+                        for path_tuple,res_size,res_mtime,index in record.find_results:
+                            report_file_write(sep_join(path_tuple))
 
                         report_file_write('\n')
 
@@ -3785,9 +4379,15 @@ class Gui:
                     if self.cfg.get(CFG_KEY_expand_search_results):
                         self.results_tree.item(record_node,open=True)
 
-                    for res_item,res_size,res_mtime in sorted(record.find_results,key = lambda x : x) :
-                        item=self_results_tree_insert(record_node,'end',text=sep_join(res_item),values=(sep_join(res_item),res_size,bytes_to_str(res_size),res_mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(res_mtime))))
-                        self_found_item_to_data[item]=(record,res_item)
+                    #for res_item,res_size,res_mtime in sorted(record.find_results,key = lambda x : x) :
+                    #TODO
+                    #for res_item,res_size,res_mtime in sorted(record.find_results,key = lambda x : x) :
+
+                    #
+                    for path_tuple,size,mtime,index in sorted(record.find_results) :
+                        path_tuple_joined = sep_join(path_tuple)
+                        item=self_results_tree_insert(record_node,'end',text=path_tuple_joined,values=(path_tuple_joined,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)),index))
+                        self_found_item_to_data[item]=(record,path_tuple,index)
 
             children = self.results_tree.get_children()
 
@@ -4196,12 +4796,14 @@ class Gui:
 
             self_progress_dialog_on_find = self.get_progress_dialog_on_find()
 
+            max_subprocesses=self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)
+
             search_thread=Thread(target=lambda : librer_core.find_items_in_records(self.temp_dir,sel_range,
                 min_num,max_num,
                 t_min,t_max,
                 find_filename_search_kind,find_name,find_name_case_sens,
                 find_cd_search_kind,find_cd,find_cd_case_sens,
-                filename_fuzzy_threshold,cd_fuzzy_threshold,type_folders_var,type_files_var),daemon=True)
+                filename_fuzzy_threshold,cd_fuzzy_threshold,type_folders_var,type_files_var,max_subprocesses),daemon=True)
             search_thread.start()
 
             search_thread_is_alive = search_thread.is_alive
@@ -4308,7 +4910,8 @@ class Gui:
                 find_results_quant_sum_format = fnumber(self.all_records_find_results_sum)
 
                 for record in librer_core.records:
-                    record.find_items_sort(colname_real,reverse)
+                    if record.decompressed_filestructure:
+                        record.find_items_postroces_and_sort(colname_real,reverse)
 
                 self.searching_aborted = False
                 #abort_info = '\n' + STR('Searching aborted. Results may be incomplete.') if self.action_abort else ''
@@ -4354,12 +4957,12 @@ class Gui:
     def get_child_of_name(self,record,item,child_name):
         self_tree = self.tree
 
-        self_item_to_data = self.item_to_data
-        record_filenames = record.filenames
+        self_item_to_data_index = self.item_to_data_index
+        record_fs_names = record.fs_names
 
         #mozna by to zcachowac ale jest kwestia sortowania
         for child in self_tree.get_children(item):
-            if record_filenames[self_item_to_data[child][0]]==child_name:
+            if record_fs_names[self_item_to_data_index[child]]==child_name:
                 return child
         return None
 
@@ -4399,7 +5002,7 @@ class Gui:
                     self.find_result_record_index %= records_quant
 
                 try:
-                    items_names_tuple,res_size,res_mtime=record_find_results[self.find_result_index]
+                    path_tuple,res_size,res_mtime,index=record_find_results[self.find_result_index]
                 except Exception as e:
                     continue
                 else:
@@ -4417,7 +5020,7 @@ class Gui:
             self_get_child_of_name = self.get_child_of_name
             #self_tree_update = self_tree.update
 
-            for item_name in items_names_tuple:
+            for item_name in path_tuple:
                 child_item = self_get_child_of_name(record,current_item,item_name)
 
                 if child_item:
@@ -4623,6 +5226,8 @@ class Gui:
             self.current_record = None
             self.current_group = None
             self.current_subpath_list = None
+
+        self.toolbar_refresh()
 
     rows_all=0
     rows_offset_plus=0
@@ -4864,10 +5469,12 @@ class Gui:
     sel_item = None
 
     def menubar_unpost(self):
-        try:
-            self.menubar.unpost()
-        except Exception as e:
-            l_error(e)
+        for menu in (getattr(self,'file_cascade',None),getattr(self,'help_cascade',None)):
+            if menu:
+                try:
+                    menu.unpost()
+                except Exception as e:
+                    l_error(e)
 
     def context_menu_show(self,event):
         if not self.block_processing_stack:
@@ -5088,7 +5695,7 @@ class Gui:
         #print('colname_real:',colname_real)
 
         for record in librer_core.records:
-            record.find_items_sort(colname_real,reverse)
+            record.find_items_postroces_and_sort(colname_real,reverse)
             #print(record.find_result)
 
         self.column_sort(tree)
@@ -5255,17 +5862,17 @@ class Gui:
         self.scanning_in_progress=True
 
         compression_level = self.scan_compr_var_int.get()
-        threads = self.scan_threads_var_int.get()
+        max_subprocesses = self.scan_max_subprocesses_var_int.get()
 
         try:
-            if self.scan(compression_level,threads,group):
+            if self.scan(compression_level,max_subprocesses,group):
                 self.scan_dialog_hide_wrapper()
 
                 if self.new_created_record:
                     self.single_record_show(self.new_created_record)
 
-                    for record_temp in old_records_to_remove:
-                        self.remove_record(record_temp,self.new_created_record)
+                    if old_records_to_remove:
+                        self.resolve_duplicate_scan_records(old_records_to_remove,self.new_created_record)
 
                     new_created_record_item=self.record_to_item[self.new_created_record]
 
@@ -5295,7 +5902,7 @@ class Gui:
 
     @restore_status_line
     @logwrapper
-    def scan(self,compression_level,threads,group=None):
+    def scan(self,compression_level,max_subprocesses,group=None):
         path_to_scan_from_entry = abspath(self.path_to_scan_entry_var.get())
 
         if not path_to_scan_from_entry:
@@ -5462,9 +6069,11 @@ class Gui:
         exclude=self.cfg_get(CFG_EXCLUDE)
 
         try:
-            with open(sep.join([self.temp_dir,SCAN_DAT_FILE]), "wb") as f:
-                #f.write(ZstdCompressor(level=8,threads=1).compress(dumps([new_label,path_to_scan_from_entry,check_dev,compression_level,threads,cde_list,include_hidden,exclude])))
-                f.write(ZstdCompressor(level=8,threads=1).compress(packb([new_label,path_to_scan_from_entry,check_dev,compression_level,threads,cde_list,include_hidden,exclude])))
+            file=sep.join([self.temp_dir,SCAN_JSON_FILE])
+            l_info(f'writing file:{file}')
+            with open(file, "w") as f:
+                f.write(json_dumps({"label":new_label,"path":path_to_scan_from_entry,"dev":check_dev,"compression":compression_level,"max_subprocesses":max_subprocesses,"cde":cde_list,"hidden":include_hidden,"exclude":exclude}))
+                #f.write(json_dumps([new_label,path_to_scan_from_entry,check_dev,compression_level,max_subprocesses,cde_list,include_hidden,exclude]))
 
         except Exception as e:
             print(e)
@@ -5538,7 +6147,7 @@ class Gui:
                             self_progress_dialog_on_scan.widget.title(STR('Creating new data record (Custom Data Extraction)'))
                             self_progress_dialog_on_scan.abort_single_button.pack(side='left', anchor='center',padx=5,pady=5)
 
-                            if threads==1:
+                            if max_subprocesses==1:
                                 self_progress_dialog_on_scan.abort_single_button.configure(image=self.ico_abort,text=STR('Abort single file'),compound='left',width=15,command=self.abort_single,state='normal')
                             else:
                                 self_progress_dialog_on_scan.abort_single_button.configure(image=self.ico_abort,text=STR('Abort single file'),compound='left',width=15,state='disabled')
@@ -5628,62 +6237,121 @@ class Gui:
 
         return True
 
-    def remove_record(self,record_to_delete,new_record_par=None):
-        dialog = self.get_simple_question_dialog()
+    def resolve_duplicate_scan_records(self,old_records,new_record):
+        dialog=self.get_simple_question_dialog()
+        old_records=sorted(old_records,key=lambda record:record.header.label.casefold())
+        max_listed_records=10
+        record_names=[record.header.label for record in old_records[:max_listed_records]]
+        if len(old_records)>max_listed_records:
+            record_names.append(STR('More records omitted from this list'))
 
-        title=STR('Delete old data record with the same scanned path ?') if new_record_par else STR('Delete selected data record ?')
+        message=(
+            STR('Existing records with the same scanned path:') + f' {len(old_records)}\n\n'
+            + '\n'.join('• ' + name for name in record_names)
+            + '\n\n' + STR('New record:') + ' ' + new_record.header.label
+            + '\n\n' + STR('Replace all matching old records with this new record? This operation cannot be undone.')
+        )
 
-        record_2delete_info=("Old record:\n\n" if new_record_par else "") + librer_core.record_info_alias_wrapper(record_to_delete,record_to_delete.txtinfo_medium)
+        if not hasattr(self,'duplicate_scan_global_option_var'):
+            self.duplicate_scan_global_option_var=BooleanVar()
+            self.duplicate_scan_global_option_cb=Checkbutton(
+                dialog.area_main,
+                text=STR('Turn off this prompt globally in Settings'),
+                variable=self.duplicate_scan_global_option_var,
+            )
+            self.duplicate_scan_global_option_cb.grid(row=1,column=0,sticky='w',padx=5,pady=4)
 
-        new_record_info="\n\nNew record:\n\n" + librer_core.record_info_alias_wrapper(new_record_par,new_record_par.txtinfo_medium) if new_record_par else ""
+        option_cb=self.duplicate_scan_global_option_cb
+        option_var=self.duplicate_scan_global_option_var
+        option_cb.configure(text=STR('Turn off this prompt globally in Settings'))
+        option_var.set(False)
+        option_cb.grid()
+        dialog.duplicate_prompt_decision=False
 
-        message = record_2delete_info + new_record_info
-        if new_record_par:
-            message = message + "\n\n" + "Custom Data and filestrucure in the old record may be different !"
+        def keep_existing_records():
+            dialog.res_bool=False
+            dialog.duplicate_prompt_decision=True
+            dialog.hide(True)
 
-        message += "\n\n" + "This operation cannot be undone !"
+        dialog.label.configure(wraplength=760)
+        dialog.ok_button.configure(text=STR('Replace all'))
+        dialog.cancel_button.configure(text=STR('Keep all'),command=keep_existing_records)
+        try:
+            dialog.show(STR('Replace records with the same scanned path?'),message)
+            replace_old_records=dialog.res_bool
+            decision_made=dialog.res_bool or dialog.duplicate_prompt_decision
+            disable_future_prompt=option_var.get() if decision_made else False
+        finally:
+            option_cb.grid_remove()
+            dialog.label.configure(wraplength=0)
+            dialog.ok_button.configure(text='OK')
+            dialog.cancel_button.configure(text=STR('Cancel'),command=dialog.hide)
 
-        dialog.show(title,message )
+        if disable_future_prompt:
+            self.cfg.set(CFG_KEY_check_duplicate_path,False)
+            if hasattr(self,'check_duplicate_path_var'):
+                self.check_duplicate_path_var.set(False)
+            self.cfg.write()
 
-        if dialog.res_bool:
-            record_item = self.record_to_item[record_to_delete]
-            self.tree.delete(record_item)
+        if replace_old_records:
+            for record in old_records:
+                self.remove_record(record,new_record,confirmed=True)
 
-            group = librer_core.get_record_group(record_to_delete)
-            size=record_to_delete.header.sum_size
+    def remove_record(self,record_to_delete,new_record_par=None,confirmed=False):
+        if not confirmed:
+            dialog=self.get_simple_question_dialog()
+            title=STR('Delete old data record with the same scanned path ?') if new_record_par else STR('Delete selected data record ?')
 
-            del self.record_to_item[record_to_delete]
-            del self.item_to_record[record_item]
+            record_2delete_info=("Old record:\n\n" if new_record_par else "") + librer_core.record_info_alias_wrapper(record_to_delete,record_to_delete.txtinfo_medium)
+            new_record_info="\n\nNew record:\n\n" + librer_core.record_info_alias_wrapper(new_record_par,new_record_par.txtinfo_medium) if new_record_par else ""
 
-            res=librer_core.delete_record(record_to_delete)
-            l_info(f'deleted file:{res}')
+            message=record_2delete_info + new_record_info
+            if new_record_par:
+                message += "\n\n" + "Custom Data and filestrucure in the old record may be different !"
+            message += "\n\n" + "This operation cannot be undone !"
 
-            if group:
-                self.group_to_size_sum[group]-=size
-                self.single_group_update_size(group)
+            dialog.show(title,message)
+            if not dialog.res_bool:
+                self.update_records_stats()
+                return False
 
-                if not new_record_par:
-                    if group_item := self.group_to_item[group]:
-                        self.select_and_focus(group_item)
-                        self.tree.focus(group_item)
-                        self.wrapped_see(group_item)
-                        self.tree_on_select()
+        record_item=self.record_to_item[record_to_delete]
+        self.tree.delete(record_item)
 
-            self.find_clear()
+        group=librer_core.get_record_group(record_to_delete)
+        size=record_to_delete.header.sum_size
 
-            self.status_record.configure(image = self.ico_empty, text = '---',compound='left')
+        del self.record_to_item[record_to_delete]
+        del self.item_to_record[record_item]
 
-            if remaining_items := self.tree.get_children():
-                if not new_record_par:
-                    if item := remaining_items[0]:
-                        self.tree.focus(item)
-                        self.tree_on_select()
-            else:
-                self.sel_item = None
+        res=librer_core.delete_record(record_to_delete)
+        l_info(f'deleted file:{res}')
 
-            self.tree.focus_set()
+        if group:
+            self.group_to_size_sum[group]-=size
+            self.single_group_update_size(group)
 
+            if not new_record_par:
+                if group_item:=self.group_to_item[group]:
+                    self.select_and_focus(group_item)
+                    self.tree.focus(group_item)
+                    self.wrapped_see(group_item)
+                    self.tree_on_select()
+
+        self.find_clear()
+        self.status_record.configure(image=self.ico_empty,text='---',compound='left')
+
+        if remaining_items:=self.tree.get_children():
+            if not new_record_par:
+                if item:=remaining_items[0]:
+                    self.tree.focus(item)
+                    self.tree_on_select()
+        else:
+            self.sel_item=None
+
+        self.tree.focus_set()
         self.update_records_stats()
+        return True
 
     def delete_action(self):
         if not self.block_processing_stack:
@@ -5710,6 +6378,12 @@ class Gui:
 
     def scan_dialog_show(self):
         dialog = self.get_scan_dialog()
+        default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+        self.scan_compr_var.set(default_compression)
+        self.scan_compr_var_int.set(default_compression)
+        default_max_subprocesses=self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)
+        self.scan_max_subprocesses_var.set(default_max_subprocesses)
+        self.scan_max_subprocesses_var_int.set(default_max_subprocesses)
 
         if not self.path_is_dropped:
             self.set_scan_label_entry_values()
@@ -6022,15 +6696,14 @@ class Gui:
                 self.find_result_index=0
 
     def set_find_result_indexes(self,subpath_list=None):
-           if subpath_list:
+        if subpath_list:
             record = librer_core.records_sorted[self.find_result_record_index]
 
             if record:
                 temp_index=0
                 if record.find_results:
-                    for found_result in record.find_results:
-                        items_names_tuple,res_size,res_mtime = found_result
-                        if items_names_tuple==subpath_list:
+                    for path_tuple,res_size,res_mtime,index in record.find_results:
+                        if path_tuple==subpath_list:
                             break
                         else:
                             temp_index+=1
@@ -6039,10 +6712,9 @@ class Gui:
 
     @block
     def locate_found_item(self,item):
-        record,items_names_tuple = self.found_item_to_data[item]
+        record,path_tuple,index = self.found_item_to_data[item]
 
         self.access_filestructure(record)
-        top_data_tuple = record.filestructure
 
         record_item = self.record_to_item[record]
 
@@ -6055,7 +6727,7 @@ class Gui:
         self_get_child_of_name = self.get_child_of_name
         #self_tree_update = self.tree.update
 
-        for item_name in items_names_tuple:
+        for item_name in path_tuple:
             child_item = self_get_child_of_name(record,current_item,item_name)
 
             if child_item:
@@ -6096,6 +6768,7 @@ class Gui:
         if not item:
             item=tree.focus()
 
+        #print('open_item[1]:',item)
         if tree.tag_has(self.GROUP,item):
             pass
         else:
@@ -6122,22 +6795,23 @@ class Gui:
 
                 record = self.item_to_record[record_item]
 
-                self_item_to_data = self.item_to_data
+                self_item_to_data_index = self.item_to_data_index
 
                 if tree.tag_has(self.RECORD_RAW,item):
                     self.access_filestructure(record)
 
-                    self_item_to_data[item] = record.filestructure
+                    self_item_to_data_index[item] = 0
+
+                    #"fs_names","fs_codes","fs_sizes","fs_times","fs_cd_nrs","fs_parents"
+
                     self.tree.item(item,tags=self.RECORD, image=self.ico_record_cd if record.has_cd() else self.ico_record)
                     self.tree_on_select() #tylko dla aktualizacji ikony
 
-                top_data_tuple = self_item_to_data[item]
+                this_item_index=self_item_to_data_index[item]
 
-                (top_entry_name_nr,top_code,top_size,top_mtime) = top_data_tuple[0:4]
+                top_entry_name,top_code,top_size,top_mtime = record.fs_names[this_item_index],record.fs_codes[this_item_index],record.fs_sizes[this_item_index],record.fs_times[this_item_index],
 
                 top_is_dir,top_is_file,top_is_symlink,top_is_bind,top_has_cd,top_has_files,top_cd_ok,top_cd_aborted,top_cd_empty,top_aux2 = LUT_decode_loc[top_code]
-
-                record_filenames = record.filenames
 
                 self_ico_folder_error = self.ico_folder_error
                 self_ico_folder_link = self.ico_folder_link
@@ -6150,53 +6824,46 @@ class Gui:
 
                 self_ico_empty = self.ico_empty
 
-                record_find_results = record.find_results
-                record_find_results_tuples_set = record.find_results_tuples_set
+                find_results_indexes = [find_result[3] for find_result in record.find_results]
 
                 self_FOUND = self.FOUND
+
                 if top_has_files:
-                    for data_tuple in top_data_tuple[4]:
+                    data_index=self_item_to_data_index[item]
 
-                        (entry_name_nr,code,size,mtime) = data_tuple[0:4]
+                    record_fs_names = record.fs_names
+                    record_fs_codes = record.fs_codes
+                    record_fs_sizes = record.fs_sizes
+                    record_fs_times = record.fs_times
 
-                        entry_name = record_filenames[entry_name_nr]
-
-                        entry_subpath_tuple = tuple(subpath_list + [entry_name])
+                    for child_index in record.fs_children[data_index]:
+                        entry_name = record_fs_names[child_index]
+                        code = record_fs_codes[child_index]
+                        size = record_fs_sizes[child_index]
+                        mtime = record_fs_times[child_index]
 
                         is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode_loc[code]
-
-                        sub_data_tuple = None
-
-                        elem_index = 4
-                        if has_files:
-                            sub_dictionary = True
-                            sub_data_tuple = data_tuple[elem_index]
-                            elem_index+=1
-                        else:
-                            sub_dictionary = False
-
-                        if has_cd:
-                            elem_index+=1
 
                         kind = self_DIR if is_dir else self_FILE
 
                         image = (self_ico_folder_error if size==-1 else self_ico_folder_link if is_symlink or is_bind else self_ico_folder) if is_dir else (self_ico_cd_ok if cd_ok else self_cd_ico_aborted if cd_aborted else self_cd_ico_empty if cd_empty else self_ico_cd_error) if has_cd else self_ico_empty
 
-                        tags=self_SYMLINK if is_symlink or is_bind else self_FOUND if self.any_valid_find_results and entry_subpath_tuple in record_find_results_tuples_set else ''
+                        tags=self_SYMLINK if is_symlink or is_bind else self_FOUND if self.any_valid_find_results and child_index in find_results_indexes else ''
 
                         #('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
                         values = (entry_name,'','0',entry_name,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)) if mtime else '',kind)
                         sort_index = ( dir_code if is_dir else non_dir_code , sort_val_func(values[sort_index_local]) )
-                        new_items_values[ ( sort_index,values,entry_name,image,bool(has_files) ) ] = (has_files,tags,data_tuple)
+
+                        new_items_values[ ( sort_index,values,entry_name,image,bool(has_files) ) ] = (tags,child_index)
 
                     tree_insert = tree.insert
-                    for (sort_index,values,entry_name,image,sub_dictionary_bool),(has_files,tags,data_tuple) in sorted(new_items_values.items(),key = lambda x : x[0][0],reverse=reverse) :
+
+                    for (sort_index,values,entry_name,image,has_files),(tags,child_index) in sorted(new_items_values.items(),key = lambda x : x[0][0],reverse=reverse) :
                         new_item=tree_insert(item,'end',iid=None,values=values,open=False,text=entry_name,image=image,tags=tags)
-                        self_item_to_data[new_item] = data_tuple
-                        if sub_dictionary_bool:
+                        self_item_to_data_index[new_item]=child_index
+
+                        if has_files:
                             tree_insert(new_item,'end') #dummy_sub_item
-                            #if to_the_bottom:
-                            #    self.open_item(new_item,to_the_bottom)
 
                     tree.set(item,'opened','1')
                 else:
@@ -6260,6 +6927,7 @@ class Gui:
         self_tree = self.tree
 
         record_item=self_tree.insert(group_item,'end',iid=None,values=values,open=False,text=librer_core.get_record_name(record),image=self.get_record_raw_icon(record),tags=self.RECORD_RAW)
+        self.item_to_data_index[record_item] = None
         self_tree.insert(record_item,'end',text='dummy') #dummy_sub_item
 
         #self_tree.item(group_item, open = expand_groups)
@@ -6398,7 +7066,7 @@ class Gui:
     def return_results_tree(self):
         if item:=self.results_tree.focus():
             try:
-                record,subpath_list = self.found_item_to_data[item]
+                record,subpath_list,index = self.found_item_to_data[item]
 
                 self.locate_found_item(item)
 
@@ -6415,7 +7083,7 @@ class Gui:
         if self.results_tree.identify("region", event.x, event.y) != 'heading':
             if item:=self.results_tree.identify('item',event.x,event.y):
                 try:
-                    record,subpath_list = self.found_item_to_data[item]
+                    record,subpath_list,index = self.found_item_to_data[item]
 
                     self.locate_found_item(item)
 
@@ -6459,14 +7127,12 @@ class Gui:
                         record_item,record_name,subpath_list = self.get_item_record(item)
                         record = self.item_to_record[record_item]
 
-                        if item in self.item_to_data: #dla rekordu nie spelnione
-                            data_tuple = self.item_to_data[item]
-                            (entry_name,code,size,mtime) = data_tuple[0:4]
+                        if item in self.item_to_data_index: #dla rekordu nie spelnione
+                            data_index=self.item_to_data_index[item]
 
-                            is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode[code]
+                            cd_index=record.fs_cd_nrs[data_index]
 
-                            if has_cd: #wiec nie has_files
-                                cd_index = data_tuple[4]
+                            if cd_index is not None:
                                 error_infos.append(f'{cd_index=},type:{type(cd_index)}')
 
                                 self.access_customdata(record)
@@ -6492,6 +7158,8 @@ class Gui:
                                     return True
 
                             self.info_dialog_on_main.show(STR('Information'),STR('No Custom data.'))
+                        else:
+                            self.info_dialog_on_main.show(STR('Information'),STR('Node without index!.'))
 
                 except Exception as e:
                     self.info_dialog_on_main.show('Custom Data Info Error',str(e) + ('\n' + '\n'.join(error_infos)) if error_infos else '')
@@ -6506,11 +7174,11 @@ class Gui:
                 self.store_text_dialog_fields(self.text_info_dialog)
 
     def purify_items_cache(self):
-        self_item_to_data = self.item_to_data
+        self_item_to_data_index = self.item_to_data_index
         self_tree_exists = self.tree.exists
-        for item in list(self_item_to_data):
+        for item in list(self_item_to_data_index):
             if not self_tree_exists(item):
-                del self_item_to_data[item]
+                del self_item_to_data_index[item]
 
     @block_and_log
     def unload_record(self,record_param=None):
@@ -6523,8 +7191,8 @@ class Gui:
 
             self_tree.delete(*self_tree.get_children(record_item))
 
-            if record_item in self.item_to_data:
-                del self.item_to_data[record_item]
+            if record_item in self.item_to_data_index:
+                del self.item_to_data_index[record_item]
                 self.purify_items_cache()
 
             record.unload_filestructure()
@@ -6603,7 +7271,7 @@ if __name__ == "__main__":
                     DATA_DIR = sep.join([XDG_DATA_HOME,'librer','data'])
                     execution_info='PyInstaller in Flatpak'
             else:
-                record_exe = ['python3',sep.join([LIBRER_EXECUTABLE_DIR,'record.py']) ]
+                record_exe = [sys.executable,sep.join([LIBRER_EXECUTABLE_DIR,'record.py']) ]
 
         #print(f'{is_frozen=}\n{record_exe=}\n')
 

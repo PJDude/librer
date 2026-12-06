@@ -41,14 +41,6 @@ class LANGUAGES:
             'it': 'Registrazione separata per ogni disco (non consigliato)',
             'fr': 'Enregistrement séparé pour chaque disque (non recommandé)'
         },
-        '% File cryteria': {
-            'pl': 'Kryteria plików %',
-            'es': 'Criterios de archivos %',
-            'ru': 'Критерии файла %',
-            'de': 'Dateikriterien %',
-            'it': 'Criteri del file %',
-            'fr': 'Critères du fichier %'
-        },
         '(Records assigned to group will remain untouched)': {
             'pl': '(Rekordy z grupy pozostaną nienaruszone)',
             'es': '(Los registros asignados al grupo permanecerán intactos)',
@@ -67,12 +59,12 @@ class LANGUAGES:
         },
         'ABORT_PROGRESS_TOOLTIP': {
             'en': 'Use if CDE has no timeout set and seems like stuck.\nCD of only single file will be incomplete.\nCDE will continue.\n\nAvailable only for single thread mode.',
-            'pl': 'Zastosuj jeżeli Eksttraktor CDE nie ma ustawionego timeoutu i utknął.\nCD pojedynczego pliku będzie niekompletny.\nEkstrakcja będzie kontynuowana.\n\nDostępne tylko w trybie jednego wątku.',
+            'pl': 'Użyj, jeśli ekstraktor CDE nie ma ustawionego limitu czasu i wygląda na zawieszony.\nDane z pojedynczego pliku będą niekompletne.\nCDE będzie kontynuować pracę.\n\nDostępne tylko w trybie jednowątkowym.',
             'es': 'Úselo si CDE no tiene tiempo de espera configurado y parece estar atascado.\nEl CD de un solo archivo estará incompleto.\nCDE continuará.\n\nDisponible solo en modo de un solo hilo.',
             'ru': 'Используйте, если у CDE не установлен тайм-аут, и кажется, что программа зависла.\nCD только одного файла будет неполным.\nCDE продолжит.\n\nДоступно только в однопоточном режиме.',
-            'de': 'Verwenden, wenn CDE keine Zeitüberschreitung eingestellt hat und festzustecken scheint.\nCD einer einzelnen Datei wird unvollständig sein.\nCDE wird fortgesetzt.\n\nNur im Einzelfadenmodus verfügbar.',
+            'de': 'Verwenden, wenn für CDE kein Zeitlimit festgelegt ist und es festzuhängen scheint.\nDie Daten einer einzelnen Datei bleiben unvollständig.\nCDE wird fortgesetzt.\n\nNur im Einzelthreadmodus verfügbar.',
             'it': 'Usalo se CDE non ha un timeout impostato e sembra bloccato.\nIl CD di un singolo file sarà incompleto.\nCDE continuerà.\n\nDisponibile solo in modalità a singolo thread.',
-            'fr': 'Utilisez si CDE n\'a pas de délai d\'attente défini et semble bloqué.\nLe CD d\'un seul fichier sera incomplet.\nCDE continuera.\n\nDisponible uniquement en mode mono-fil.'
+            'fr': 'À utiliser si aucun délai maximal n’est défini pour CDE et si le programme semble bloqué.\nLes données d’un seul fichier seront incomplètes.\nCDE continuera de fonctionner.\n\nDisponible uniquement en mode à un seul thread.'
         },
         'Abort': {
             'pl': 'Przerwij',
@@ -113,6 +105,14 @@ class LANGUAGES:
             'de': 'Suche',
             'it': 'Ricerca in corso',
             'fr': 'Recherche'
+        },
+        'Scanning': {
+            'pl': 'Skanowanie',
+            'es': 'Escaneo',
+            'ru': 'Сканирование',
+            'de': 'Scannen',
+            'it': 'Scansione',
+            'fr': 'Analyse'
         },
         'Close dialog after searching': {
             'pl': 'Zamknij okno dialogowe po zakończeniu wyszukiwania.',
@@ -250,14 +250,6 @@ class LANGUAGES:
             'it': 'Qualsiasi dato utente corretto',
             'fr': 'Données utilisateur correctes'
         },
-        'Application restart required\nfor changes to take effect': {
-            'pl': 'Aby zmiany zostały wprowadzone\nwymagane jest ponowne uruchomienie aplikacji.',
-            'es': 'Se requiere reiniciar la aplicación\npara que los cambios surtan efecto.',
-            'ru': 'Для применения изменений\nтребуется перезапуск приложения.',
-            'de': 'Ein Neustart der Anwendung ist erforderlich,\num Änderungen wirksam zu machen.',
-            'it': 'È necessario riavviare l\'applicazione\nper applicare le modifiche.',
-            'fr': 'Le redémarrage de l\'application est requis\npour appliquer les modifications.'
-        },
         'Assign record to group ...': {
             'pl': 'Przypisz rekord do grupy ...',
             'es': 'Asignar registro al grupo ...',
@@ -354,13 +346,21 @@ class LANGUAGES:
             'it':'Test CDE terminato',
             'fr':'Test CDE terminé',
         },
-        'CDE Threads:':{
-            'pl':'Wątki CDE:',
-            'es':'Hilos CDE:',
-            'ru':'Потоки CDE:',
-            'de':'CDE-Threads:',
-            'it':'Thread CDE:',
-            'fr':'Fils CDE :',
+        'Max CDE subprocesses:':{
+            'pl':'Maks. podprocesów CDE:',
+            'es':'Máx. subprocesos CDE:',
+            'ru':'Макс. подпроцессов CDE:',
+            'de':'Max. CDE-Unterprozesse:',
+            'it':'Max sottoprocessi CDE:',
+            'fr':'Sous-processus CDE max. :',
+        },
+        'Maximum number of Custom Data Extractor subprocesses\nthat may run at once. This scan dialog overrides\nthe configured default.':{
+            'pl':'Maksymalna liczba podprocesów ekstraktora Custom Data\nuruchomionych jednocześnie. Wartość w tym dialogu\nzastępuje ustawienie domyślne.',
+            'es':'Número máximo de subprocesos de Custom Data\nejecutados a la vez. Este diálogo de escaneo sustituye\nel valor predeterminado.',
+            'ru':'Максимальное число одновременно работающих\nподпроцессов Custom Data. Значение в этом диалоге\nсканирования заменяет значение по умолчанию.',
+            'de':'Maximale Anzahl gleichzeitig laufender\nCustom-Data-Unterprozesse. Dieser Scan-Dialog\nüberschreibt den Standardwert.',
+            'it':'Numero massimo di sottoprocessi Custom Data\neseguiti contemporaneamente. Questa finestra di scansione\nsostituisce il valore predefinito.',
+            'fr':'Nombre maximal de sous-processus Custom Data\nexécutés simultanément. Cette boîte de dialogue de scan\nremplace la valeur par défaut.',
         },
         'CDE Timeout not set':{
             'pl':'Nie ustawiony timeout CDE',
@@ -386,14 +386,6 @@ class LANGUAGES:
             'it':'Annulla',
             'fr':'Annuler',
         },
-        'Case Sensitive':{
-            'pl':'Uwzględnij wiellkość znaków',
-            'es':'Sensible a mayúsculas/minúsculas',
-            'ru':'Чувствительность к регистру',
-            'de':'Groß-/Kleinschreibung beachten',
-            'it':'Sensibile al maiuscolo/minuscolo',
-            'fr':'Sensible à la casse',
-        },
         'Check repacked record\nDelete original record manually if you want.':{
             'pl':'Sprawdź ponownie spakowany rekord\nJeśli chcesz, usuń ręcznie oryginalny rekord.',
             'es':'Verifica el registro reempaquetado\nElimina el registro original manualmente si lo deseas.',
@@ -401,14 +393,6 @@ class LANGUAGES:
             'de':'Überprüfen Sie das erneut verpackte Protokoll\nLöschen Sie das Originalprotokoll manuell, wenn Sie möchten.',
             'it':'Controlla il record ripacchettato\nElimina manualmente il record originale se lo desideri.',
             'fr':'Vérifiez l’enregistrement reconditionné\nSupprimez l’enregistrement original manuellement si vous le souhaitez.',
-        },
-        'Checked on the entire\nCustom Data of a file.':{
-            'pl':'Sprawdzono na wszystkich\nDanych niestandardowych pliku.',
-            'es':'Verificado en todos los\nDatos personalizados del archivo.',
-            'ru':'Проверено на всех\nПользовательских данных файла.',
-            'de':'Überprüft auf allen\nBenutzerdaten einer Datei.',
-            'it':'Verificato su tutti i\nDati utente del file.',
-            'fr':'Vérifié sur toutes les\nDonnées utilisateur du fichier.',
         },
         'Checked on the file or folder name.':{
             'pl':'Sprawdzane na nazwie pliku lub folderu.',
@@ -505,14 +489,6 @@ class LANGUAGES:
             'de':'Kompression:',
             'it':'Compressione:',
             'fr':'Compression :',
-        },
-        'Continue search':{
-            'pl':'Szukaj dalej',
-            'es':'Continuar búsqueda',
-            'ru':'Продолжить поиск',
-            'de':'Suche fortsetzen',
-            'it':'Continua ricerca',
-            'fr':'Continuer la recherche',
         },
         'Continue without Custom Data Extractor timeout ?':{
             'pl':'Kontynuować bez ustawionego timeoutu CDE ?',
@@ -666,14 +642,6 @@ class LANGUAGES:
             'it': 'Opzioni dei dati',
             'fr': 'Options de données'
         },
-        'Data record internal compression. A higher value\nmeans a smaller file and longer compression time.\nvalues above 20 may result in extremely long compression\nand memory consumption. The default value is 9.': {
-            'pl': 'Kompresja wewnętrzna rekordu danych. Wyższa wartość\noznacza mniejszy plik i dłuższy czas kompresji.\nWartości powyżej 20 mogą skutkować ekstremalnie długą\nkompresją i zużyciem pamięci. Wartość domyślna to 9.',
-            'es': 'Compresión interna del registro de datos. Un valor más alto\nsignifica un archivo más pequeño y un tiempo de compresión más largo.\nValores superiores a 20 pueden resultar en compresión extremadamente larga\ny un consumo de memoria elevado. El valor predeterminado es 9.',
-            'ru': 'Внутренняя сжатие записи данных. Более высокое значение\nозначает меньший файл и более долгое время сжатия.\nЗначения выше 20 могут привести к чрезвычайно долгому сжатию\nи большому потреблению памяти. Значение по умолчанию - 9.',
-            'de': 'Interne Kompression des Datenobjekts. Ein höherer Wert\nbedeutet eine kleinere Datei und eine längere Kompressionszeit.\nWerte über 20 können zu extrem langen Kompressionszeiten\nund Speicherverbrauch führen. Der Standardwert ist 9.',
-            'it': 'Compressione interna del record dei dati. Un valore più alto\nsignifica un file più piccolo e un tempo di compressione più lungo.\nI valori superiori a 20 possono causare una compressione estremamente lunga\ne un elevato consumo di memoria. Il valore predefinito è 9.',
-            'fr': 'Compression interne du fichier de données. Une valeur plus élevée\nsignifie un fichier plus petit et un temps de compression plus long.\nDes valeurs supérieures à 20 peuvent entraîner une compression extrêmement longue\net une consommation de mémoire. La valeur par défaut est 9.'
-        },
         'Delete record ...': {
             'pl': 'Skasuj rekord ...',
             'es': 'Eliminar registro ...',
@@ -732,12 +700,12 @@ class LANGUAGES:
         },
         'EXEC_TOOLTIP': {
             'en': "Binary executable, batch script, or entire command\n(depending on the 'shell' option setting)\nthat will run with the full path to the scanned file.\nThe executable may have a full path, be located in a PATH\nenvironment variable, or be interpreted by the system shell\n\ncheck 'shell' option tooltip.",
-            'pl': 'Plik wykonywalny binarny, skrypt wsadowy lub całe polecenie\n(w zależności od ustawienia opcji "shell")\nktóre zostanie uruchomione z pełną ścieżką do skanowanego pliku.\nPlik wykonywalny może mieć pełną ścieżkę, znajdować się w zmiennej\nśrodowiskowej PATH lub być interpretowany przez powłokę systemową\n\nSprawdź podpowiedź opcji "shell".',
-            'es': 'Archivo ejecutable binario, script por lotes o comando completo\n(depende de la configuración de la opción "shell")\nque se ejecutará con la ruta completa al archivo escaneado.\nEl ejecutable puede tener una ruta completa, estar ubicado en una variable de entorno PATH\no ser interpretado por el shell del sistema\n\nVerifique la descripción de la opción "shell".',
-            'ru': 'Двоичный исполнимый файл, пакетный скрипт или команда\n(в зависимости от настройки опции "shell")\nкоторая будет выполняться с полным путем к сканируемому файлу.\nИсполнимый файл может иметь полный путь, находиться в переменной окружения PATH\nили быть интерпретирован системой оболочки\n\nпроверьте подсказку для опции "shell".',
-            'de': 'Binäre ausführbare Datei, Batch-Skript oder gesamtes Kommando\n(je nach Einstellung der "shell"-Option)\ndas mit dem vollständigen Pfad zur gescannten Datei ausgeführt wird.\nDie ausführbare Datei kann einen vollständigen Pfad haben, sich in einer PATH-Umgebungsvariable befinden\noder vom System-Shell interpretiert werden\n\nÜberprüfen Sie die Tooltipp-Option "shell".',
-            'it': 'File eseguibile binario, script batch o comando completo\n(a seconda delle impostazioni dell\'opzione "shell")\nche verrà eseguito con il percorso completo del file scansionato.\nL\'eseguibile può avere un percorso completo, trovarsi in una variabile di ambiente PATH\noppure essere interpretato dalla shell del sistema\n\nverifica il suggerimento dell\'opzione "shell".',
-            'fr': 'Exécutable binaire, script par lot ou commande complète\n(en fonction de la configuration de l\'option "shell")\nqui sera exécuté avec le chemin complet vers le fichier scanné.\nL\'exécutable peut avoir un chemin complet, être situé dans une variable d\'environnement PATH\nou être interprété par le shell du système\n\nvérifiez l\'astuce de l\'option "shell".'
+            'pl': 'Plik wykonywalny binarny, skrypt wsadowy lub całe polecenie\n(w zależności od ustawienia opcji "shell")\nktóre zostanie uruchomione z pełną ścieżką do skanowanego pliku.\nPlik wykonywalny może mieć pełną ścieżkę lub być w zmiennej\nśrodowiskowej PATH. Może też być interpretowany przez powłokę.\n\nSprawdź podpowiedź opcji "shell".',
+            'es': 'Archivo ejecutable binario, script por lotes o comando completo\n(depende de la configuración de la opción "shell")\nque se ejecutará con la ruta completa al archivo escaneado.\nEl ejecutable puede tener una ruta completa o estar en una\nvariable de entorno PATH. También puede interpretarlo el shell.\n\nConsulta la descripción de la opción "shell".',
+            'ru': 'Двоичный исполнимый файл, пакетный скрипт или команда\n(в зависимости от настройки опции "shell")\nзапускаемая с полным путем к сканируемому файлу.\nИсполняемый файл может иметь полный путь или находиться\nв переменной PATH. Его также может обработать оболочка.\n\nСм. подсказку для опции "shell".',
+            'de': 'Binäre ausführbare Datei, Batch-Skript oder gesamtes Kommando\n(je nach Einstellung der "shell"-Option)\ndas mit dem vollständigen Pfad zur gescannten Datei läuft.\nDie Datei kann einen vollständigen Pfad haben oder in PATH\nliegen. Sie kann auch von der System-Shell interpretiert werden.\n\nSiehe Tooltip zur Option "shell".',
+            'it': 'File eseguibile binario, script batch o comando completo\n(a seconda delle impostazioni dell\'opzione "shell")\nche verrà eseguito con il percorso completo del file scansionato.\nL\'eseguibile può avere un percorso completo o trovarsi\nnella variabile PATH. Può anche essere interpretato dalla shell.\n\nConsulta il suggerimento dell\'opzione "shell".',
+            'fr': 'Exécutable binaire, script par lot ou commande complète\n(selon le réglage de l\'option « shell »)\nqui sera lancé avec le chemin complet du fichier scanné.\nL\'exécutable peut avoir un chemin complet ou se trouver\ndans PATH. Il peut aussi être interprété par le shell système.\n\nVoir l\'info-bulle de l\'option « shell ».',
         },
         'GLOB_TOOLTIP': {
             'en': "An expression containing wildcard characters\nsuch as '*','?' or character range '[a-c]'.\n\nPlace '*' at the beginning and end of an expression\nunless you want the expression to be found exactly\nat the beginning or end of a path element\n\n",
@@ -763,38 +731,6 @@ class LANGUAGES:
             'de': "Glob-Ausdruck für Pfadelemente",
             'it': "Espressione glob sugli elementi del percorso",
             'fr': "Expression glob sur les éléments de chemin",
-        },
-        'Go to first record': {
-            'pl': "Idź do pierwszego rekordu",
-            'es': "Ir al primer registro",
-            'ru': "Перейти к первой записи",
-            'de': "Zum ersten Datensatz gehen",
-            'it': "Vai al primo record",
-            'fr': "Aller au premier enregistrement",
-        },
-        'Go to last record': {
-            'pl': "Idź do ostatniego rekordu",
-            'es': "Ir al último registro",
-            'ru': "Перейти к последней записи",
-            'de': "Zum letzten Datensatz gehen",
-            'it': "Vai all'ultimo record",
-            'fr': "Aller au dernier enregistrement",
-        },
-        'Go to next record': {
-            'pl': "Idź do następnego rekordu",
-            'es': "Ir al siguiente registro",
-            'ru': "Перейти к следующей записи",
-            'de': "Zum nächsten Datensatz gehen",
-            'it': "Vai al record successivo",
-            'fr': "Aller à l'enregistrement suivant",
-        },
-        'Go to previous record': {
-            'pl': "Idź do poprzedniego rekordu",
-            'es': "Ir al registro anterior",
-            'ru': "Перейти к предыдущей записи",
-            'de': "Zum vorherigen Datensatz gehen",
-            'it': "Vai al record precedente",
-            'fr': "Aller à l'enregistrement précédent",
         },
         'Group': {
             'pl': "Grupa",
@@ -852,6 +788,15 @@ class LANGUAGES:
             'it': "Importa record ...",
             'fr': "Importer un enregistrement ...",
         },
+        'Importing records': {
+            'en': 'Importing records',
+            'pl': 'Importowanie rekordów',
+            'es': 'Importando registros',
+            'ru': 'Импорт записей',
+            'de': 'Datensätze werden importiert',
+            'it': 'Importazione dei record',
+            'fr': 'Importation des enregistrements',
+        },
         'Import completed successfully.': {
             'pl': "Import zakończony pomyślnie.",
             'es': "Importación completada con éxito.",
@@ -907,14 +852,6 @@ class LANGUAGES:
             'de': "Bezeichnung:",
             'it': "Etichetta:",
             'fr': "Étiquette :",
-        },
-        'Language Changed': {
-            'pl': "Język został zmieniony",
-            'es': "Idioma cambiado",
-            'ru': "Язык изменён",
-            'de': "Sprache geändert",
-            'it': "Lingua cambiata",
-            'fr': "Langue changée",
         },
         'Language:': {
             'pl': "Język:",
@@ -989,14 +926,6 @@ class LANGUAGES:
             'it': "Dimensione massima",
             'fr': "Taille maximale",
         },
-        'Maximum file size': {
-            'pl': "Maksymalna wielkość pliku",
-            'es': "Tamaño máximo de archivo",
-            'ru': "Максимальный размер файла",
-            'de': "Maximale Dateigröße",
-            'it': "Dimensione massima del file",
-            'fr': "Taille maximale du fichier",
-        },
         'Min modtime': {
             'pl': "Minimalny czas modyfikacji",
             'es': "Tiempo mínimo de modificación",
@@ -1028,14 +957,6 @@ class LANGUAGES:
             'de': 'Name',
             'it': 'Nome',
             'fr': 'Nom',
-        },
-        "Navigate search results by\n'Find next (F3)' & 'Find prev (Shift+F3)'\nactions.": {
-            'pl': "Przeglądaj wyniki wyszukiwania za pomocą akcji\n'Znajdź następny (F3)' i 'Znajdź poprzedni (Shift+F3)'.",
-            'es': "Navegue por los resultados de búsqueda mediante las acciones\n'Buscar siguiente (F3)' y 'Buscar anterior (Shift+F3)'.",
-            'ru': "Просматривайте результаты поиска с помощью действий\n'Найти далее (F3)' и 'Найти назад (Shift+F3)'.",
-            'de': "Navigieren Sie durch Suchergebnisse mit den Aktionen\n'Weiter suchen (F3)' und 'Zurück suchen (Shift+F3)'.",
-            'it': "Naviga tra i risultati di ricerca con le azioni\n'Trova successivo (F3)' e 'Trova precedente (Shift+F3)'.",
-            'fr': "Naviguez dans les résultats de recherche avec les actions\n'Trouver suivant (F3)' et 'Trouver précédent (Shift+F3)'.",
         },
         'New record ...': {
             'pl': 'Nowy rekord ...',
@@ -1149,14 +1070,6 @@ class LANGUAGES:
             'it': 'Nessun risultato di ricerca\nClicca per aprire il dialogo di ricerca.',
             'fr': 'Aucun résultat de recherche\nCliquez pour ouvrir la boîte de dialogue de recherche.',
         },
-        'Number of threads used to extract Custom Data\n\n0 - all available CPU cores\n1 - single thread (default value)\n\nThe optimal value depends on the CPU cores performace,\nIO subsystem performance and Custom Data Extractor specifics.\n\nConsider limitations of parallel CDE execution e.g.\nnumber of licenses of used software,\nused working directory, needed memory etc.': {
-            'pl': 'Liczba wątków użytych do wyodrębnienia danych użytkownika\n\n0 - wszystkie dostępne rdzenie procesora\n1 - pojedynczy wątek (wartość domyślna)\n\nWartość optymalna zależy od wydajności rdzeni procesora,\nwydajności podsystemu wejścia/wyjścia i specyfiki programu Custom Data Extractor.\n\nNależy wziąć pod uwagę ograniczenia równoległego wykonywania CDE, np.\nliczbę licencji używanego oprogramowania,\nużywany katalog roboczy, potrzebną pamięć itp.',
-            'es': 'Número de hilos utilizados para extraer Datos de Usuario\n\n0 - todos los núcleos de CPU disponibles\n1 - un solo hilo (valor predeterminado)\n\nEl valor óptimo depende del rendimiento de los núcleos de la CPU,\ndel rendimiento del subsistema de E/S y de las especificaciones del Extractor de Datos de Usuario.\n\nConsidere las limitaciones de la ejecución paralela de CDE, p. ej.\nnúmero de licencias del software utilizado,\ndirectorio de trabajo utilizado, memoria necesaria, etc.',
-            'ru': 'Количество потоков, используемых для извлечения данных пользователя\n\n0 - все доступные ядра процессора\n1 - один поток (значение по умолчанию)\n\nОптимальное значение зависит от производительности ядер процессора,\nпроизводительности подсистемы ввода-вывода и специфики Extractor Custom Data.\n\nУчитывайте ограничения параллельного выполнения CDE, например\nчисло лицензий используемого программного обеспечения,\nиспользуемый рабочий каталог, необходимую память и т. д.',
-            'de': 'Anzahl der Threads, die zur Extraktion von Benutzerdaten verwendet werden\n\n0 - alle verfügbaren CPU-Kerne\n1 - ein Thread (Standardwert)\n\nDer optimale Wert hängt von der Leistung der CPU-Kerne,\nder Leistung des E/A-Subsystems und den Spezifikationen des Custom Data Extractor ab.\n\nBerücksichtigen Sie Einschränkungen bei der parallelen Ausführung von CDE, z. B.\nAnzahl der Lizenzen der verwendeten Software,\nverwendetes Arbeitsverzeichnis, benötigter Speicher usw.',
-            'it': 'Numero di thread utilizzati per estrarre i Dati Utente\n\n0 - tutti i core della CPU disponibili\n1 - un singolo thread (valore predefinito)\n\nIl valore ottimale dipende dalle prestazioni dei core della CPU,\ndalle prestazioni del sottosistema I/O e dalle specifiche del Custom Data Extractor.\n\nConsiderare le limitazioni dell\'esecuzione parallela di CDE, ad es.\nnumero di licenze del software utilizzato,\ndirectory di lavoro utilizzata, memoria necessaria, ecc.',
-            'fr': 'Nombre de threads utilisés pour extraire les Données Utilisateur\n\n0 - tous les cœurs de processeur disponibles\n1 - un seul thread (valeur par défaut)\n\nLa valeur optimale dépend des performances des cœurs du processeur,\ndes performances du sous-système E/S et des spécifications de l\'Extracteur de Données Utilisateur.\n\nPrenez en compte les limitations de l\'exécution parallèle de CDE, par exemple\nle nombre de licences du logiciel utilisé,\nle répertoire de travail utilisé, la mémoire nécessaire, etc.',
-        },
         'OPEN_TOOLTIP': {
             'en': 'Choose the executable file to serve as a custom data extractor...',
             'pl': 'Wybierz plik wykonywalny, który będzie służył jako ekstraktor Danych Użytkownika...',
@@ -1207,13 +1120,13 @@ class LANGUAGES:
             'fr': 'Options',
         },
         'PARS_TOOLTIP': {
-            'en': "The executable will run with the full path to the file to extract as a parameter.\nIf other constant parameters are necessary, they should be placed here\nand the scanned file should be indicated with the '%' sign.\nThe absence of the '%' sign means that the file will be passed as the last parameter.\ne.g.:const_param % other_const_param",
-            'pl': "Plik wykonywalny zostanie uruchomiony z pełną ścieżką do pliku do wyodrębnienia jako parametrem.\nJeśli wymagane są inne stałe parametry, należy je umieścić tutaj\na skanowany plik należy oznaczyć znakiem '%'.\nBrak znaku '%' oznacza, że \u200b\u200bplik zostanie przekazany jako ostatni parametr.\ne.g.:const_param % other_const_param",
-            'es': "El ejecutable se ejecutará con la ruta completa del archivo a extraer como parámetro.\nSi se necesitan otros parámetros constantes, deben colocarse aquí\ny el archivo escaneado debe indicarse con el signo '%'.\nLa ausencia del signo '%' significa que el archivo se pasará como último parámetro.\ne.g.:const_param % other_const_param",
-            'ru': "Исполняемый файл будет запущен с полным путем к файлу для извлечения в качестве параметра.\nЕсли необходимы другие постоянные параметры, их следует указать здесь,\nа сканируемый файл должен быть обозначен знаком '%'.\nОтсутствие знака '%' означает, что файл будет передан как последний параметр.\ne.g.:const_param % other_const_param",
-            'de': "Die ausführbare Datei wird mit dem vollständigen Pfad zur extrahierenden Datei als Parameter ausgeführt.\nWenn andere konstante Parameter erforderlich sind, sollten sie hier platziert werden,\nund die zu scannende Datei sollte mit dem Zeichen '%' angegeben werden.\nDas Fehlen des Zeichens '%' bedeutet, dass die Datei als letzter Parameter übergeben wird.\ne.g.:const_param % other_const_param",
-            'it': "L'eseguibile verrà eseguito con il percorso completo del file da estrarre come parametro.\nSe sono necessari altri parametri costanti, devono essere inseriti qui\ne il file scansionato deve essere indicato con il segno '%'.\nL'assenza del segno '%' significa che il file verrà passato come ultimo parametro.\ne.g.:const_param % other_const_param",
-            'fr': "L'exécutable sera exécuté avec le chemin complet vers le fichier à extraire en tant que paramètre.\nSi d'autres paramètres constants sont nécessaires, ils doivent être placés ici,\net le fichier analysé doit être indiqué par le signe '%'.\nL'absence du signe '%' signifie que le fichier sera passé en dernier paramètre.\ne.g.:const_param % other_const_param"
+            'en': "The program receives the full path of the file to extract.\nAdd any constant parameters here.\nUse '%' where the file path should appear.\nWithout '%', the path is appended as the last parameter.\nExample: const_param % other_const_param",
+            'pl': "Program zostanie uruchomiony ze ścieżką do pliku\njako parametrem. Inne stałe parametry wpisz tutaj,\na skanowany plik oznacz znakiem '%'.\nJeśli go zabraknie, plik będzie ostatnim parametrem.\nNp.: const_param % other_const_param",
+            'es': "El programa recibirá la ruta completa del archivo\ncomo parámetro. Escribe aquí otros parámetros fijos\ny marca el archivo escaneado con '%'.\nSin '%', el archivo será el último parámetro.\nEj.: const_param % other_const_param",
+            'ru': "Программа получит полный путь к файлу\nкак параметр. Другие постоянные параметры укажите\nздесь, а сканируемый файл отметьте знаком '%'.\nБез знака '%', файл будет последним параметром.\nНапример: const_param % other_const_param",
+            'de': "Das Programm erhält den vollständigen Dateipfad\nals Parameter. Weitere feste Parameter hier eintragen\nund die gescannte Datei mit '%' markieren.\nOhne '%'-Zeichen wird die Datei zuletzt übergeben.\nZ. B.: const_param % other_const_param",
+            'it': "Il programma riceve il percorso completo del file\ncome parametro. Inserisci qui gli altri parametri fissi\ne indica il file scansionato con '%'.\nSenza '%', il file sarà l'ultimo parametro.\nEs.: const_param % other_const_param",
+            'fr': "Le programme reçoit le chemin complet du fichier\ncomme paramètre. Indiquez ici les paramètres fixes\net marquez le fichier scanné avec '%'.\nSans '%', le fichier sera transmis en dernier.\nEx. : const_param % other_const_param"
         },
         'Parameters': {
             'pl': 'Parametry',
@@ -1450,7 +1363,7 @@ class LANGUAGES:
         'SHELL_TOOLTIP': {
             'en': 'Execute in the system shell.\n\nWhen enabled\nCommand with parameters will be passed\nto the system shell as single string\nThe use of pipes, redirection etc. is allowed.\nUsing of quotes (") may be necessary. Scanned\nfiles will be automatically enclosed with quotation marks.\nExample:\n{shell_example}\n\nWhen disabled\nAn executable file must be specified,\nthe contents of the parameters field will be\nsplitted and passed as a parameters list.\n\nIn more complicated cases\nit is recommended to prepare a dedicated shell\nscript and use it as a shell command.',
             'pl': 'Wykonaj w powłoce systemowej.\n\nPo włączeniu\nPolecenie z parametrami zostanie przekazane\ndo powłoki systemowej jako pojedynczy ciąg\nDozwolone jest używanie potoków, przekierowań itp.\nMoże być konieczne użycie cudzysłowów ("). Przeskanowane\npliki zostaną automatycznie ujęte w cudzysłowy.\nPrzykład:\n{shell_example}\n\nPo wyłączeniu\nNależy określić plik wykonywalny,\nzawartość pola parametrów zostanie\npodzielona i przekazana jako lista parametrów.\n\nW bardziej skomplikowanych przypadkach\nzaleca się przygotowanie dedykowanego skryptu powłoki i\nużycie go jako polecenia powłoki.',
-            'es': 'Ejecutar en el shell del sistema.\n\nCuando esté habilitado\nEl comando con parámetros se pasará\nal shell del sistema como una sola cadena\nSe permite el uso de pipes, redirección, etc.\nEl uso de comillas (") puede ser necesario. Los archivos\nescanneados se encerrarán automáticamente entre comillas.\nEjemplo:\n{shell_example}\n\nCuando esté deshabilitado\nSe debe especificar un archivo ejecutable,\nlos contenidos del campo de parámetros se\nsepararán y se pasarán como una lista de parámetros.\n\nEn casos más complicados\nse recomienda preparar un script de shell dedicado\ny usarlo como comando de shell.',
+            'es': 'Ejecutar en el shell del sistema.\n\nCuando esté habilitado\nEl comando con parámetros se pasará\nal shell del sistema como una sola cadena\nSe permite el uso de pipes, redirección, etc.\nEl uso de comillas (") puede ser necesario. Los archivos\nescaneados se encerrarán automáticamente entre comillas.\nEjemplo:\n{shell_example}\n\nCuando esté deshabilitado\nSe debe especificar un archivo ejecutable,\nlos contenidos del campo de parámetros se\nsepararán y se pasarán como una lista de parámetros.\n\nEn casos más complicados\nse recomienda preparar un script de shell dedicado\ny usarlo como comando de shell.',
             'ru': 'Выполнить в системной оболочке.\n\nКогда включено\nКоманда с параметрами будет передана\nв системную оболочку как одна строка.\nДопускается использование конвейеров, перенаправлений и т.д.\nМожет потребоваться использование кавычек ("). Отсканированные\nфайлы будут автоматически заключены в кавычки.\nПример:\n{shell_example}\n\nКогда выключено\nНеобходимо указать исполнимый файл,\nсодержимое поля параметров будет\nразделено и передано как список параметров.\n\nВ более сложных случаях\nрекомендуется подготовить отдельный скрипт оболочки\nи использовать его как команду оболочки.',
             'de': 'Im System-Shell ausführen.\n\nWenn aktiviert\nWird der Befehl mit Parametern\nals einzelner String an die Shell übergeben.\nDie Verwendung von Pipes, Umleitungen usw. ist erlaubt.\nEs kann notwendig sein, Anführungszeichen (") zu verwenden. Gescannte\nDateien werden automatisch in Anführungszeichen gesetzt.\nBeispiel:\n{shell_example}\n\nWenn deaktiviert\nMuss eine ausführbare Datei angegeben werden,\ndie Inhalte des Parameterfeldes werden\ngesplittet und als Parameterliste übergeben.\n\nIn komplizierteren Fällen\nwird empfohlen, ein dediziertes Shell-Skript vorzubereiten\nund es als Shell-Befehl zu verwenden.',
             'it': 'Esegui nella shell di sistema.\n\nQuando abilitato\nIl comando con i parametri verrà passato\nalla shell di sistema come una singola stringa.\nÈ consentito l\'uso di pipe, reindirizzamenti, ecc.\nPotrebbe essere necessario usare virgolette ("). I file\nscansionati verranno automaticamente racchiusi tra virgolette.\nEsempio:\n{shell_example}\n\nQuando disabilitato\nDeve essere specificato un file eseguibile,\nil contenuto del campo parametri verrà\ndiviso e passato come lista di parametri.\n\nNei casi più complicati\nsi consiglia di preparare uno script shell dedicato\ne utilizzarlo come comando shell.',
@@ -1545,14 +1458,6 @@ class LANGUAGES:
             'it': 'Risultati della ricerca',
             'fr': 'Résultats de la recherche'
         },
-        'Searching aborted. Results may be incomplete.': {
-            'pl': 'Przeszukiwanie przerwane. Wyniki mogą być niekompletne.',
-            'es': 'Búsqueda abortada. Los resultados pueden estar incompletos.',
-            'ru': 'Поиск прерван. Результаты могут быть неполными.',
-            'de': 'Suche abgebrochen. Ergebnisse können unvollständig sein.',
-            'it': 'Ricerca interrotta. I risultati potrebbero essere incompleti.',
-            'fr': 'Recherche annulée. Les résultats peuvent être incomplets.'
-        },
         'Select Directory': {
             'pl': 'Wybierz katalog',
             'es': 'Seleccionar directorio',
@@ -1641,14 +1546,6 @@ class LANGUAGES:
             'it': 'Mostra risultati',
             'fr': 'Afficher les résultats'
         },
-        'Show tooltips': {
-            'pl': 'Pokaż dymki z podpowiedziami',
-            'es': 'Mostrar descripciones emergentes',
-            'ru': 'Показать подсказки',
-            'de': 'Tooltips anzeigen',
-            'it': 'Mostra suggerimenti',
-            'fr': 'Afficher les info-bulles'
-        },
         'Size': {
             'pl': 'Wielkość',
             'es': 'Tamaño',
@@ -1699,22 +1596,22 @@ class LANGUAGES:
             'fr': 'Sélectionnez un fichier et testez votre extracteur de données personnalisées.\n\n',
         },
         'TEST_TOOLTIP_COMMOMN':{
-            'en': "Before you run scan, and therefore run your CDE on all\nfiles that will match on the scan path,\ntest your Custom Data Extractor\non a single, manually selected file.\nCheck if it's getting the expected data\nand has no unexpected side-effects.",
-            'pl': 'Zanim uruchomisz skanowanie, a zatem uruchomisz CDE na wszystkich\nplikach, które będą pasować do ścieżki skanowania,\nprzetestuj swój niestandardowy ekstraktor danych\nna pojedynczym, ręcznie wybranym pliku.\nSprawdź, czy pobiera oczekiwane dane\ni czy nie ma nieoczekiwanych efektów ubocznych.',
-            'es': "Antes de ejecutar el escaneo, y por lo tanto ejecutar su extractor de datos personalizados en todos\nlos archivos que coincidan con la ruta de escaneo,\ntestee su extractor de datos personalizados\nen un solo archivo seleccionado manualmente.\nVerifique si está obteniendo los datos esperados\ny si no tiene efectos secundarios inesperados.",
-            'ru': "Перед запуском сканирования и, следовательно, перед запуском извлекателя пользовательских данных на всех\nфайлах, которые соответствуют пути сканирования,\nпроверьте свой извлекатель пользовательских данных\nна одном вручную выбранном файле.\nПроверьте, получает ли он ожидаемые данные\nи нет ли неожиданных побочных эффектов.",
-            'de': "Bevor Sie den Scan durchführen und damit Ihren benutzerdefinierten Datenauszug auf allen\nDateien ausführen, die mit dem Scan-Pfad übereinstimmen,\ntesten Sie Ihren benutzerdefinierten Datenauszug\nan einer einzelnen, manuell ausgewählten Datei.\nÜberprüfen Sie, ob er die erwarteten Daten erhält\nund keine unerwarteten Nebenwirkungen hat.",
-            'it': "Prima di eseguire la scansione e quindi eseguire l'estrazione dei dati personalizzati su tutti i\nfile che corrispondono al percorso di scansione,\ntestare l'estrattore di dati personalizzati\nsu un singolo file selezionato manualmente.\nVerificare se ottiene i dati previsti\ne se non ci sono effetti collaterali imprevisti.",
-            'fr': "Avant d'exécuter le scan, et donc d'exécuter votre extracteur de données personnalisées sur tous\nles fichiers qui correspondent au chemin de scan,\ntestez votre extracteur de données personnalisées\nsur un seul fichier sélectionné manuellement.\nVérifiez s'il récupère les données attendues\net s'il n'y a pas d'effets secondaires inattendus.",
+            'en': "Before scanning, test your CDE on one manually\nselected file before running it on every match.\nCheck that it returns the expected data\nand has no unwanted side effects.",
+            'pl': 'Przed skanowaniem przetestuj CDE na jednym,\nręcznie wybranym pliku. Sprawdź, czy zwraca\noczekiwane dane i nie powoduje niepożądanych\nefektów ubocznych.',
+            'es': "Antes de escanear, prueba el CDE con un archivo\nelegido manualmente. Comprueba que devuelve\nlos datos esperados y no causa efectos\nsecundarios no deseados.",
+            'ru': "Перед сканированием проверьте CDE на одном\nфайле, выбранном вручную. Убедитесь, что он\nвозвращает нужные данные и не вызывает\nнежелательных побочных эффектов.",
+            'de': "Testen Sie das CDE vor dem Scan an einer\nmanuell gewählten Datei. Prüfen Sie, ob es die\nerwarteten Daten liefert und keine unerwünschten\nNebenwirkungen verursacht.",
+            'it': "Prima della scansione, prova il CDE su un file\nscelto manualmente. Verifica che restituisca\ni dati previsti e non provochi effetti\ncollaterali indesiderati.",
+            'fr': "Avant le scan, testez le CDE sur un fichier\nchoisi manuellement. Vérifiez qu’il renvoie\nles données attendues sans effet secondaire\nindésirable.",
         },
         'TIMEOUT_TOOLTIP':{
-            'en': "Timeout limit in seconds for single CD extraction.\nAfter timeout executed process will be terminated\n\n'0' or empty field means no timeout.",
-            'pl': "Limit czasu w sekundach dla pojedynczej ekstrakcji CD.\nPo przekroczeniu limitu czasu wykonywany proces zostanie zakończony\n\n'0' lub puste pole oznacza brak limitu czasu.",
-            'es': "Límite de tiempo en segundos para la extracción de un solo CD.\nDespués de que se ejecute el tiempo de espera, el proceso se terminará\n\n'0' o un campo vacío significa sin límite de tiempo.",
-            'ru': "Предел времени в секундах для одиночной извлечения CD.\nПосле превышения времени выполнения процесс будет завершен\n\n'0' или пустое поле означает отсутствие ограничения по времени.",
-            'de': "Zeitüberschreitungsgrenze in Sekunden für die einzelne CD-Extraktion.\nNach der Überschreitung der Zeit wird der Prozess beendet\n\n'0' oder ein leeres Feld bedeutet keine Zeitüberschreitung.",
-            'it': "Limite di tempo in secondi per l'estrazione di un singolo CD.\nDopo il timeout, il processo verrà terminato\n\n'0' o un campo vuoto significa senza limite di tempo.",
-            'fr': "Limite de temps en secondes pour l'extraction d'un seul CD.\nAprès l'expiration du délai, le processus sera terminé\n\n'0' ou un champ vide signifie pas de délai.",
+            'en': "Time limit in seconds for one CD extraction.\nThe process is stopped when time runs out.\n\n'0' or blank means no time limit.",
+            'pl': "Limit czasu w sekundach dla pojedynczej ekstrakcji.\nPo jego przekroczeniu proces zostanie zatrzymany.\n\n'0' lub puste pole oznacza brak limitu.",
+            'es': "Límite en segundos para una extracción.\nAl agotarse el tiempo, se detiene el proceso.\n\n'0' o vacío significa sin límite.",
+            'ru': "Лимит времени в секундах для одного извлечения.\nПо истечении времени процесс будет остановлен.\n\n'0' или пустое поле — без ограничения.",
+            'de': "Zeitlimit in Sekunden für eine Extraktion.\nNach Ablauf wird der Prozess beendet.\n\n'0' oder leer bedeutet kein Zeitlimit.",
+            'it': "Limite in secondi per una singola estrazione.\nAlla scadenza, il processo viene terminato.\n\n'0' o vuoto significa nessun limite.",
+            'fr': "Limite en secondes pour une extraction.\nÀ l’expiration, le processus est arrêté.\n\n'0' ou vide signifie sans limite.",
         },
         'TIME_TOOLTIP':{
             'en': 'Date and time in the format below.\nLeave the value blank to ignore this criterion.\n\nexamples:\n2023-12-14 22:21:20\n2023-12-14 22:21\n2023-12-14\n2023-12',
@@ -1764,14 +1661,6 @@ class LANGUAGES:
             'de': 'Zeit',
             'it': 'Tempo',
             'fr': 'Temps',
-        },
-        'Translations are made using AI\nIf any corrections are necessary,\nplease contact the author.':{
-            'pl': 'Tłumaczenia wykonane są przy użyciu AI.\nJeśli konieczne są jakiekolwiek poprawki, prosimy o kontakt z autorem.',
-            'es': 'Las traducciones se realizan utilizando IA.\nSi se necesitan correcciones,\ncontacte con el autor.',
-            'ru': 'Переводы выполнены с использованием ИИ.\nЕсли необходимы исправления,\nпожалуйста, свяжитесь с автором.',
-            'de': 'Übersetzungen wurden mit KI erstellt.\nWenn Korrekturen erforderlich sind,\nwenden Sie sich bitte an den Autor.',
-            'it': 'Le traduzioni sono effettuate con l\'AI.\nSe sono necessarie correzioni,\ncontattare l\'autore.',
-            'fr': 'Les traductions sont effectuées à l\'aide de l\'IA.\nSi des corrections sont nécessaires,\nveuillez contacter l\'auteur.',
         },
         'UP_TOOLTIP':{
             'en': 'Use the arrow to change the order\nin which CDE criteria are checked.\n\nIf a file meets several CDE criteria\n(mask & size), the one with higher priority\nwill be executed. In this table, the first\none from the top has the highest priority,\nthe next ones have lower and lower priority.',
@@ -2311,14 +2200,6 @@ class LANGUAGES:
             'it': 'Tema',
             'fr': 'Thème',
         },
-        'Theme Changed': {
-            'pl': 'Motyw został zmieniony',
-            'es': 'El tema ha cambiado',
-            'ru': 'Тема изменена',
-            'de': 'Farbschema geändert',
-            'it': 'Il tema è stato cambiato',
-            'fr': 'Le thème a été modifié',
-        },
         'Set defaults': {
             'pl': 'Ustaw domyślne',
             'es': 'Establecer valores predeterminados',
@@ -2335,13 +2216,461 @@ class LANGUAGES:
             "it": "Seleziona il primo elemento trovato dopo la ricerca",
             "fr": "Sélectionner le premier élément trouvé après la recherche"
         },
-        "Expand record on search results": {
-            "pl": "Rozwiń rekord w wynikach wyszukiwania",
-            "es": "Expandir registro en los resultados de búsqueda",
-            "ru": "Развернуть запись в результатах поиска",
-            "de": "Datensatz in den Suchergebnissen erweitern",
-            "it": "Espandi il record nei risultati di ricerca",
-            "fr": "Développer l'enregistrement dans les résultats de recherche"
+        '% File criteria': {
+            'pl': 'Kryteria dla plików (%)',
+            'es': 'Criterios de archivo (%)',
+            'ru': 'Критерии для файлов (%)',
+            'de': 'Dateikriterien (%)',
+            'it': 'Criteri per i file (%)',
+            'fr': 'Critères des fichiers (%)'
+        },
+        'Aborted': {
+            'pl': 'Przerwano',
+            'es': 'Interrumpido',
+            'ru': 'Прервано',
+            'de': 'Abgebrochen',
+            'it': 'Interrotto',
+            'fr': 'Interrompu'
+        },
+        'CSV Files': {
+            'pl': 'Pliki CSV',
+            'es': 'Archivos CSV',
+            'ru': 'Файлы CSV',
+            'de': 'CSV-Dateien',
+            'it': 'File CSV',
+            'fr': 'Fichiers CSV'
+        },
+        'Cathy Files': {
+            'pl': 'Pliki Cathy',
+            'es': 'Archivos de Cathy',
+            'ru': 'Файлы Cathy',
+            'de': 'Cathy-Dateien',
+            'it': 'File Cathy',
+            'fr': 'Fichiers Cathy'
+        },
+        'Cathy Import Records': {
+            'pl': 'Import rekordów Cathy',
+            'es': 'Importar registros de Cathy',
+            'ru': 'Импорт записей Cathy',
+            'de': 'Cathy-Datensätze importieren',
+            'it': 'Importa i record di Cathy',
+            'fr': 'Importer les enregistrements Cathy'
+        },
+        'Cathy Import failed': {
+            'pl': 'Import Cathy nie powiódł się',
+            'es': 'Error al importar desde Cathy',
+            'ru': 'Не удалось импортировать данные Cathy',
+            'de': 'Cathy-Import fehlgeschlagen',
+            'it': 'Importazione da Cathy non riuscita',
+            'fr': 'Échec de l’importation Cathy'
+        },
+        'Choose "Cathy" data file': {
+            'pl': 'Wybierz plik danych „Cathy”',
+            'es': 'Seleccione un archivo de datos de «Cathy»',
+            'ru': 'Выберите файл данных «Cathy»',
+            'de': 'Cathy-Datendatei auswählen',
+            'it': 'Seleziona un file dati di «Cathy»',
+            'fr': 'Choisir un fichier de données « Cathy »'
+        },
+        'Choose "VVV" exported data file': {
+            'pl': 'Wybierz wyeksportowany plik danych „VVV”',
+            'es': 'Seleccione un archivo de datos exportado de «VVV»',
+            'ru': 'Выберите экспортированный файл данных «VVV»',
+            'de': 'Exportierte VVV-Datendatei auswählen',
+            'it': 'Seleziona un file dati esportato da «VVV»',
+            'fr': 'Choisir un fichier de données exporté depuis « VVV »'
+        },
+        'Delete old data record with the same scanned path ?': {
+            'pl': 'Usunąć stary rekord danych o tej samej skanowanej ścieżce?',
+            'es': '¿Eliminar el registro anterior con la misma ruta escaneada?',
+            'ru': 'Удалить старую запись с тем же путем сканирования?',
+            'de': 'Alten Datensatz mit demselben Scanpfad löschen?',
+            'it': 'Eliminare il vecchio record con lo stesso percorso scansionato?',
+            'fr': 'Supprimer l’ancien enregistrement ayant le même chemin analysé ?'
+        },
+        'Replace records with the same scanned path?': {
+            'pl': 'Zastąpić rekordy o tej samej skanowanej ścieżce?',
+            'es': '¿Reemplazar los registros con la misma ruta escaneada?',
+            'ru': 'Заменить записи с тем же путем сканирования?',
+            'de': 'Datensätze mit demselben Scanpfad ersetzen?',
+            'it': 'Sostituire i record con lo stesso percorso scansionato?',
+            'fr': 'Remplacer les enregistrements ayant le même chemin analysé ?'
+        },
+        'Existing records with the same scanned path:': {
+            'pl': 'Istniejące rekordy o tej samej skanowanej ścieżce:',
+            'es': 'Registros existentes con la misma ruta escaneada:',
+            'ru': 'Существующие записи с тем же путем сканирования:',
+            'de': 'Vorhandene Datensätze mit demselben Scanpfad:',
+            'it': 'Record esistenti con lo stesso percorso scansionato:',
+            'fr': 'Enregistrements existants ayant le même chemin analysé :'
+        },
+        'New record:': {
+            'pl': 'Nowy rekord:',
+            'es': 'Registro nuevo:',
+            'ru': 'Новая запись:',
+            'de': 'Neuer Datensatz:',
+            'it': 'Nuovo record:',
+            'fr': 'Nouvel enregistrement :'
+        },
+        'Replace all matching old records with this new record? This operation cannot be undone.': {
+            'pl': 'Zastąpić wszystkie pasujące stare rekordy tym nowym rekordem? Tej operacji nie można cofnąć.',
+            'es': '¿Reemplazar todos los registros anteriores coincidentes por este nuevo? Esta operación no se puede deshacer.',
+            'ru': 'Заменить все совпадающие старые записи этой новой записью? Это действие нельзя отменить.',
+            'de': 'Alle passenden alten Datensätze durch diesen neuen ersetzen? Dieser Vorgang kann nicht rückgängig gemacht werden.',
+            'it': 'Sostituire tutti i vecchi record corrispondenti con questo nuovo? Questa operazione non può essere annullata.',
+            'fr': 'Remplacer tous les anciens enregistrements correspondants par celui-ci ? Cette opération est irréversible.'
+        },
+        'More records omitted from this list': {
+            'pl': 'Pozostałe rekordy pominięto na liście',
+            'es': 'Se omitieron más registros de esta lista',
+            'ru': 'Остальные записи не показаны в списке',
+            'de': 'Weitere Datensätze werden in dieser Liste ausgelassen',
+            'it': 'Altri record omessi da questo elenco',
+            'fr': 'Autres enregistrements omis de cette liste'
+        },
+        'Turn off this prompt globally in Settings': {
+            'pl': 'Wyłącz globalnie to pytanie w Ustawieniach',
+            'es': 'Desactivar globalmente esta pregunta en Configuración',
+            'ru': 'Отключить этот запрос глобально в настройках',
+            'de': 'Diese Abfrage global in den Einstellungen deaktivieren',
+            'it': 'Disattiva globalmente questa richiesta nelle Impostazioni',
+            'fr': 'Désactiver cette demande globalement dans les paramètres'
+        },
+        'Replace all': {
+            'pl': 'Zastąp wszystkie',
+            'es': 'Reemplazar todos',
+            'ru': 'Заменить все',
+            'de': 'Alle ersetzen',
+            'it': 'Sostituisci tutti',
+            'fr': 'Tout remplacer'
+        },
+        'Keep all': {
+            'pl': 'Zachowaj wszystkie',
+            'es': 'Conservar todos',
+            'ru': 'Оставить все',
+            'de': 'Alle behalten',
+            'it': 'Mantieni tutti',
+            'fr': 'Tout conserver'
+        },
+        'Default compression level:': {
+            'pl': 'Domyślny poziom kompresji:',
+            'es': 'Nivel de compresión predeterminado:',
+            'ru': 'Уровень сжатия по умолчанию:',
+            'de': 'Standard-Kompressionsstufe:',
+            'it': 'Livello di compressione predefinito:',
+            'fr': 'Niveau de compression par défaut :'
+        },
+        'Default maximum subprocesses:': {
+            'pl': 'Domyślny limit podprocesów:',
+            'es': 'Máximo predeterminado de subprocesos:',
+            'ru': 'Лимит подпроцессов по умолчанию:',
+            'de': 'Standardlimit für Unterprozesse:',
+            'it': 'Limite predefinito dei sottoprocessi:',
+            'fr': 'Limite par défaut des sous-processus :'
+        },
+        'Limits simultaneous subprocesses in search.\nSets the default for Custom Data extraction.\nThe scan dialog can override this value.': {
+            'pl': 'Ogranicza jednoczesne podprocesy wyszukiwania.\nUstawia domyślny limit ekstrakcji Custom Data.\nMożna go zmienić w dialogu skanowania.',
+            'es': 'Limita los subprocesos simultáneos de búsqueda.\nDefine el límite predeterminado para extraer Custom Data.\nSe puede cambiar en el diálogo de escaneo.',
+            'ru': 'Ограничивает число подпроцессов поиска.\nЗадаёт значение по умолчанию для Custom Data.\nЕго можно изменить в диалоге сканирования.',
+            'de': 'Begrenzt gleichzeitige Suchunterprozesse.\nLegt den Standard für die Custom-Data-Extraktion fest.\nIm Scan-Dialog kann der Wert geändert werden.',
+            'it': 'Limita i sottoprocessi simultanei di ricerca.\nImposta il valore predefinito per Custom Data.\nPuò essere modificato nella finestra di scansione.',
+            'fr': 'Limite les sous-processus de recherche simultanés.\nDéfinit la valeur par défaut pour Custom Data.\nElle peut être modifiée dans la fenêtre de scan.'
+        },
+        'Data compression': {
+            'pl': 'Kompresja danych',
+            'es': 'Compresión de datos',
+            'ru': 'Сжатие данных',
+            'de': 'Datenkomprimierung',
+            'it': 'Compressione dei dati',
+            'fr': 'Compression des données'
+        },
+        'Parallel processing': {
+            'pl': 'Przetwarzanie równoległe',
+            'es': 'Procesamiento paralelo',
+            'ru': 'Параллельная обработка',
+            'de': 'Parallele Verarbeitung',
+            'it': 'Elaborazione parallela',
+            'fr': 'Traitement parallèle'
+        },
+        'Choose the language used by the interface.': {
+            'pl': 'Wybierz język interfejsu.',
+            'es': 'Elige el idioma de la interfaz.',
+            'ru': 'Выберите язык интерфейса.',
+            'de': 'Wählen Sie die Sprache der Oberfläche.',
+            'it': 'Scegli la lingua dell’interfaccia.',
+            'fr': 'Choisissez la langue de l’interface.'
+        },
+        'Preview the selected theme immediately.': {
+            'pl': 'Podgląd wybranego motywu pojawia się od razu.',
+            'es': 'El tema seleccionado se muestra de inmediato.',
+            'ru': 'Выбранная тема применяется сразу для предпросмотра.',
+            'de': 'Das gewählte Design wird sofort angezeigt.',
+            'it': 'Il tema selezionato viene mostrato subito.',
+            'fr': 'Le thème sélectionné s’affiche immédiatement.'
+        },
+        'Show help text when hovering over controls.': {
+            'pl': 'Pokazuj objaśnienia po wskazaniu kontrolek.',
+            'es': 'Muestra ayuda al pasar el cursor sobre los controles.',
+            'ru': 'Показывать пояснения при наведении на элементы.',
+            'de': 'Hilfetexte beim Zeigen auf Bedienelemente anzeigen.',
+            'it': 'Mostra aiuto passando il cursore sui controlli.',
+            'fr': 'Afficher l’aide au survol des commandes.'
+        },
+        'Show extra information in tooltips\nwhen hovering over records and status fields.': {
+            'pl': 'Pokazuj dodatkowe informacje po wskazaniu rekordów\ni pól statusu.',
+            'es': 'Muestra información adicional al pasar el cursor\nsobre registros y campos de estado.',
+            'ru': 'Показывать дополнительные сведения при наведении\nна записи и поля состояния.',
+            'de': 'Zusatzinformationen beim Zeigen auf Datensätze\nund Statusfelder anzeigen.',
+            'it': 'Mostra informazioni aggiuntive passando il cursore\nsui record e sui campi di stato.',
+            'fr': 'Afficher des informations supplémentaires au survol\ndes enregistrements et des champs d’état.'
+        },
+        'Collapse grouped records when the application starts.': {
+            'pl': 'Zwijaj grupy rekordów po uruchomieniu aplikacji.',
+            'es': 'Contrae los grupos al iniciar la aplicación.',
+            'ru': 'Сворачивать группы записей при запуске приложения.',
+            'de': 'Gruppen beim Start der Anwendung einklappen.',
+            'it': 'Comprimi i gruppi all’avvio dell’applicazione.',
+            'fr': 'Réduire les groupes au démarrage de l’application.'
+        },
+        'Show or hide the modified-time column\nin the record list.': {
+            'pl': 'Pokaż lub ukryj kolumnę czasu modyfikacji\nna liście rekordów.',
+            'es': 'Muestra u oculta la columna de modificación\nen la lista de registros.',
+            'ru': 'Показывать или скрывать столбец времени изменения\nв списке записей.',
+            'de': 'Die Spalte mit Änderungszeiten in der Datensatzliste\nanzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi la colonna della data di modifica\nnell’elenco dei record.',
+            'fr': 'Afficher ou masquer la colonne de modification\ndans la liste des enregistrements.'
+        },
+        'Show or hide the file-size column\nin the record list.': {
+            'pl': 'Pokaż lub ukryj kolumnę rozmiaru pliku\nna liście rekordów.',
+            'es': 'Muestra u oculta la columna del tamaño\nen la lista de registros.',
+            'ru': 'Показывать или скрывать столбец размера файла\nв списке записей.',
+            'de': 'Die Dateigrößenspalte in der Datensatzliste\nanzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi la colonna della dimensione\nnell’elenco dei record.',
+            'fr': 'Afficher ou masquer la colonne de taille\ndans la liste des enregistrements.'
+        },
+        'Default compression for new records from scans and imports.\nHigher levels make records smaller, but take longer to save.': {
+            'pl': 'Domyślna kompresja nowych rekordów ze skanowania\ni importu. Wyższy poziom zmniejsza pliki, ale\nwydłuża ich zapisywanie.',
+            'es': 'Compresión predeterminada de registros nuevos\ncreados al escanear o importar. Un nivel mayor reduce\nel tamaño, pero tarda más en guardar.',
+            'ru': 'Сжатие по умолчанию для новых записей при\nсканировании и импорте. Высокий уровень уменьшает\nразмер, но увеличивает время сохранения.',
+            'de': 'Standardkomprimierung für neue Datensätze aus\nScans und Importen. Höhere Werte verkleinern Dateien,\nbenötigen beim Speichern aber mehr Zeit.',
+            'it': 'Compressione predefinita dei nuovi record creati\ncon scansioni e importazioni. Un livello più alto riduce\nla dimensione, ma allunga il salvataggio.',
+            'fr': 'Compression par défaut des nouveaux enregistrements\ncréés par scan ou import. Un niveau élevé réduit leur\ntaille, mais allonge l’enregistrement.'
+        },
+        'Compression level for this new record.\nHigher values reduce file size but take longer.\nConfigured default:': {
+            'pl': 'Poziom kompresji nowego rekordu.\nWyższy poziom zmniejsza plik, ale wydłuża zapis.\nUstawienie domyślne:',
+            'es': 'Nivel de compresión de este registro.\nUn nivel mayor reduce el tamaño, pero tarda más.\nValor predeterminado:',
+            'ru': 'Уровень сжатия новой записи.\nВысокий уровень уменьшает размер, но замедляет запись.\nЗначение по умолчанию:',
+            'de': 'Komprimierungsstufe für diesen Datensatz.\nHöhere Werte verkleinern Dateien, brauchen aber länger.\nStandardwert:',
+            'it': 'Livello di compressione per questo record.\nUn livello maggiore riduce le dimensioni, ma richiede tempo.\nValore predefinito:',
+            'fr': 'Niveau de compression de cet enregistrement.\nUn niveau élevé réduit la taille, mais prend plus de temps.\nValeur par défaut:'
+        },
+        'Compression level for this import.\nHigher values reduce file size but take longer.': {
+            'pl': 'Poziom kompresji importowanych rekordów.\nWyższy poziom zmniejsza pliki, ale wydłuża zapis.',
+            'es': 'Nivel de compresión de los registros importados.\nUn nivel mayor reduce el tamaño, pero tarda más.',
+            'ru': 'Уровень сжатия импортируемых записей.\nВысокий уровень уменьшает размер, но замедляет запись.',
+            'de': 'Komprimierungsstufe für importierte Datensätze.\nHöhere Werte verkleinern Dateien, brauchen aber länger.',
+            'it': 'Livello di compressione dei record importati.\nUn livello maggiore riduce le dimensioni, ma richiede tempo.',
+            'fr': 'Niveau de compression des enregistrements importés.\nUn niveau élevé réduit la taille, mais prend plus de temps.'
+        },
+        'Compression level for the repacked record.\nHigher values reduce file size but take longer.': {
+            'pl': 'Poziom kompresji przepakowywanego rekordu.\nWyższy poziom zmniejsza plik, ale wydłuża zapis.',
+            'es': 'Nivel de compresión del registro reempaquetado.\nUn nivel mayor reduce el tamaño, pero tarda más.',
+            'ru': 'Уровень сжатия перепаковываемой записи.\nВысокий уровень уменьшает размер, но замедляет запись.',
+            'de': 'Komprimierungsstufe für den neu gepackten Datensatz.\nHöhere Werte verkleinern Dateien, brauchen aber länger.',
+            'it': 'Livello di compressione del record riconfezionato.\nUn livello maggiore riduce le dimensioni, ma richiede tempo.',
+            'fr': 'Niveau de compression de l’enregistrement recompressé.\nUn niveau élevé réduit la taille, mais prend plus de temps.'
+        },
+        'Keep Custom Data when repacking the record.': {
+            'pl': 'Zachowaj Custom Data podczas przepakowywania rekordu.',
+            'es': 'Conserva los datos personalizados al reempaquetar el registro.',
+            'ru': 'Сохранить пользовательские данные при перепаковке записи.',
+            'de': 'Benutzerdefinierte Daten beim Neupacken beibehalten.',
+            'it': 'Mantieni i Custom Data quando riconfezioni il record.',
+            'fr': 'Conserver les données personnalisées lors du recompressage.'
+        },
+        'Create a separate record for every disk.\nThis can create many records.': {
+            'pl': 'Utwórz osobny rekord dla każdego dysku.\nMoże to utworzyć wiele rekordów.',
+            'es': 'Crea un registro separado por disco.\nEsto puede generar muchos registros.',
+            'ru': 'Создавать отдельную запись для каждого диска.\nТак может появиться много записей.',
+            'de': 'Für jeden Datenträger einen eigenen Datensatz erstellen.\nDadurch können viele Datensätze entstehen.',
+            'it': 'Crea un record separato per ogni disco.\nPotrebbero essere creati molti record.',
+            'fr': 'Créer un enregistrement par disque.\nCela peut en créer un grand nombre.'
+        },
+        'Include hidden files and folders when scanning.': {
+            'pl': 'Uwzględniaj ukryte pliki i foldery podczas skanowania.',
+            'es': 'Incluye archivos y carpetas ocultos al escanear.',
+            'ru': 'Включать скрытые файлы и папки при сканировании.',
+            'de': 'Versteckte Dateien und Ordner beim Scannen einbeziehen.',
+            'it': 'Includi file e cartelle nascosti durante la scansione.',
+            'fr': 'Inclure les fichiers et dossiers cachés lors du scan.'
+        },
+        'Exclude files or folders matching these patterns\nfrom scans.': {
+            'pl': 'Pomijaj podczas skanowania pliki i foldery\npasujące do tych wzorców.',
+            'es': 'Excluye del escaneo los archivos y carpetas\nque coincidan con estos patrones.',
+            'ru': 'Исключать при сканировании файлы и папки,\nсоответствующие этим шаблонам.',
+            'de': 'Dateien und Ordner, die diesen Mustern entsprechen,\nbeim Scannen ausschließen.',
+            'it': 'Escludi dalle scansioni file e cartelle\nche corrispondono a questi modelli.',
+            'fr': 'Exclure des scans les fichiers et dossiers\ncorrespondant à ces motifs.'
+        },
+        'Ask before replacing records that already use\nthis scan path.': {
+            'pl': 'Pytaj przed zastąpieniem rekordów, które mają\ntę samą ścieżkę skanowania.',
+            'es': 'Pregunta antes de reemplazar registros que ya usan\nla misma ruta de escaneo.',
+            'ru': 'Спрашивать перед заменой записей с тем же\nпутём сканирования.',
+            'de': 'Vor dem Ersetzen von Datensätzen mit demselben\nScanpfad nachfragen.',
+            'it': 'Chiedi prima di sostituire i record che usano\nlo stesso percorso di scansione.',
+            'fr': 'Demander avant de remplacer les enregistrements\nutilisant le même chemin de scan.'
+        },
+        'Close the search dialog when searching finishes.': {
+            'pl': 'Po zakończeniu wyszukiwania zamknij okno wyszukiwania.',
+            'es': 'Cierra el diálogo de búsqueda al terminar.',
+            'ru': 'Закрыть диалог поиска после его завершения.',
+            'de': 'Den Suchdialog nach Abschluss der Suche schließen.',
+            'it': 'Chiudi la finestra di ricerca al termine.',
+            'fr': 'Fermer la fenêtre de recherche à la fin.'
+        },
+        'Show the results dialog after searching finishes.': {
+            'pl': 'Po zakończeniu wyszukiwania pokaż okno wyników.',
+            'es': 'Muestra el diálogo de resultados al terminar.',
+            'ru': 'Показать диалог результатов после завершения поиска.',
+            'de': 'Den Ergebnisdialog nach der Suche anzeigen.',
+            'it': 'Mostra la finestra dei risultati al termine.',
+            'fr': 'Afficher la fenêtre des résultats à la fin.'
+        },
+        'Select the first matching item after a search.': {
+            'pl': 'Po wyszukiwaniu zaznacz pierwszy pasujący element.',
+            'es': 'Selecciona el primer elemento coincidente al terminar.',
+            'ru': 'Выбрать первый найденный элемент после поиска.',
+            'de': 'Nach der Suche den ersten Treffer auswählen.',
+            'it': 'Seleziona il primo risultato dopo la ricerca.',
+            'fr': 'Sélectionner le premier résultat après la recherche.'
+        },
+        'Expand records containing matches in the results dialog.': {
+            'pl': 'Rozwijaj rekordy zawierające wyniki w oknie wyników.',
+            'es': 'Expande los registros con coincidencias en resultados.',
+            'ru': 'Разворачивать записи с результатами в окне поиска.',
+            'de': 'Datensätze mit Treffern im Ergebnisdialog ausklappen.',
+            'it': 'Espandi nel risultato i record che contengono corrispondenze.',
+            'fr': 'Développer les enregistrements avec des résultats.'
+        },
+        'Exclude in scan': {
+            'pl': 'Wyklucz ze skanowania',
+            'es': 'Excluir del análisis',
+            'ru': 'Исключить при сканировании',
+            'de': 'Beim Scan ausschließen',
+            'it': 'Escludi dalla scansione',
+            'fr': 'Exclure de l’analyse'
+        },
+        'General options': {
+            'pl': 'Opcje ogólne',
+            'es': 'Opciones generales',
+            'ru': 'Общие параметры',
+            'de': 'Allgemeine Optionen',
+            'it': 'Opzioni generali',
+            'fr': 'Options générales'
+        },
+        'Import "Cathy" data ...': {
+            'pl': 'Importuj dane „Cathy” ...',
+            'es': 'Importar datos de «Cathy» ...',
+            'ru': 'Импортировать данные «Cathy» ...',
+            'de': 'Cathy-Daten importieren ...',
+            'it': 'Importa i dati di «Cathy» ...',
+            'fr': 'Importer les données « Cathy » ...'
+        },
+        'Import "VVV" csv ...': {
+            'pl': 'Importuj plik CSV „VVV” ...',
+            'es': 'Importar CSV de «VVV» ...',
+            'ru': 'Импортировать CSV «VVV» ...',
+            'de': 'VVV-CSV importieren ...',
+            'it': 'Importa il CSV di «VVV» ...',
+            'fr': 'Importer le fichier CSV « VVV » ...'
+        },
+        'Node without index!.': {
+            'pl': 'Węzeł nie ma indeksu.',
+            'es': 'El nodo no tiene índice.',
+            'ru': 'У узла нет индекса.',
+            'de': 'Der Knoten hat keinen Index.',
+            'it': 'Il nodo non ha un indice.',
+            'fr': 'Le nœud n’a pas d’index.'
+        },
+        'Open File': {
+            'pl': 'Otwórz plik',
+            'es': 'Abrir archivo',
+            'ru': 'Открыть файл',
+            'de': 'Datei öffnen',
+            'it': 'Apri file',
+            'fr': 'Ouvrir le fichier'
+        },
+        'Open Location': {
+            'pl': 'Otwórz lokalizację',
+            'es': 'Abrir ubicación',
+            'ru': 'Открыть расположение',
+            'de': 'Speicherort öffnen',
+            'it': 'Apri percorso',
+            'fr': 'Ouvrir l’emplacement'
+        },
+        'Path': {
+            'pl': 'Ścieżka',
+            'es': 'Ruta',
+            'ru': 'Путь',
+            'de': 'Pfad',
+            'it': 'Percorso',
+            'fr': 'Chemin'
+        },
+        'Ask before replacing records with the same scanned path': {
+            'pl': 'Pytaj przed zastąpieniem rekordów o tej samej skanowanej ścieżce',
+            'es': 'Preguntar antes de reemplazar registros con la misma ruta escaneada',
+            'ru': 'Спрашивать перед заменой записей с тем же путем сканирования',
+            'de': 'Vor dem Ersetzen von Datensätzen mit demselben Scanpfad fragen',
+            'it': 'Chiedi prima di sostituire i record con lo stesso percorso scansionato',
+            'fr': 'Demander avant de remplacer les enregistrements ayant le même chemin analysé'
+        },
+        "Show 'Size' column": {
+            'pl': 'Pokaż kolumnę „Rozmiar”',
+            'es': 'Mostrar la columna «Tamaño»',
+            'ru': 'Показывать столбец «Размер»',
+            'de': 'Spalte „Größe“ anzeigen',
+            'it': 'Mostra la colonna «Dimensione»',
+            'fr': 'Afficher la colonne « Taille »'
+        },
+        "Show 'Time' column": {
+            'pl': 'Pokaż kolumnę „Czas”',
+            'es': 'Mostrar la columna «Hora»',
+            'ru': 'Показывать столбец «Время»',
+            'de': 'Spalte „Zeit“ anzeigen',
+            'it': 'Mostra la colonna «Ora»',
+            'fr': 'Afficher la colonne « Heure »'
+        },
+        'Show help tooltips': {
+            'pl': 'Pokazuj podpowiedzi pomocy',
+            'es': 'Mostrar sugerencias de ayuda',
+            'ru': 'Показывать подсказки справки',
+            'de': 'Hilfe-Tooltips anzeigen',
+            'it': 'Mostra i suggerimenti di aiuto',
+            'fr': 'Afficher les info-bulles d’aide'
+        },
+        'Show info tooltips': {
+            'pl': 'Pokazuj podpowiedzi informacyjne',
+            'es': 'Mostrar sugerencias informativas',
+            'ru': 'Показывать информационные подсказки',
+            'de': 'Info-Tooltips anzeigen',
+            'it': 'Mostra i suggerimenti informativi',
+            'fr': 'Afficher les info-bulles d’information'
+        },
+        'size   ': {
+            'pl': 'rozmiar   ',
+            'es': 'tamaño   ',
+            'ru': 'размер   ',
+            'de': 'Größe   ',
+            'it': 'dimensione   ',
+            'fr': 'taille   '
+        },
+        'Searching aborted.': {
+            'pl': 'Wyszukiwanie przerwano.',
+            'es': 'Búsqueda interrumpida.',
+            'ru': 'Поиск прерван.',
+            'de': 'Suche abgebrochen.',
+            'it': 'Ricerca interrotta.',
+            'fr': 'Recherche interrompue.'
         }
     }
 
