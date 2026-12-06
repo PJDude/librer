@@ -5903,10 +5903,18 @@ class Gui:
     @restore_status_line
     @logwrapper
     def scan(self,compression_level,max_subprocesses,group=None):
-        path_to_scan_from_entry = abspath(self.path_to_scan_entry_var.get())
+        path_to_scan_raw = self.path_to_scan_entry_var.get().strip()
 
-        if not path_to_scan_from_entry:
+        if not path_to_scan_raw:
             self.get_info_dialog_on_scan().show('Error. ' + STR('No paths to scan.'),STR('Add paths to scan.'))
+            return False
+
+        path_to_scan_from_entry = normpath(abspath(path_to_scan_raw))
+        if not isdir(path_to_scan_from_entry):
+            self.get_info_dialog_on_scan().show(
+                STR('Invalid scan path'),
+                STR('The scan path does not exist or is not a directory.')
+            )
             return False
 
         #weryfikacja
@@ -6069,7 +6077,7 @@ class Gui:
         exclude=self.cfg_get(CFG_EXCLUDE)
 
         try:
-            file=sep.join([self.temp_dir,SCAN_JSON_FILE])
+            file=path_join(self.temp_dir,SCAN_JSON_FILE)
             l_info(f'writing file:{file}')
             with open(file, "w") as f:
                 f.write(json_dumps({"label":new_label,"path":path_to_scan_from_entry,"dev":check_dev,"compression":compression_level,"max_subprocesses":max_subprocesses,"cde":cde_list,"hidden":include_hidden,"exclude":exclude}))
@@ -7254,14 +7262,16 @@ if __name__ == "__main__":
 
         if windows:
             if is_frozen:
-                record_exe = [sep.join([LIBRER_EXECUTABLE_DIR,'record.exe']) ]
+                record_exe = [path_join(LIBRER_EXECUTABLE_DIR,'record.exe')]
                 execution_info='PyInstaller'
             else:
-                record_exe = ['python',sep.join([LIBRER_EXECUTABLE_DIR,'record.py']) ]
+                # Use the same interpreter as the GUI. `python` may be absent
+                # from PATH or point to a different installation on Windows.
+                record_exe = [sys.executable,path_join(LIBRER_EXECUTABLE_DIR,'record.py')]
         else:
 
             if is_frozen:
-                record_exe = [sep.join([LIBRER_EXECUTABLE_DIR,'record']) ]
+                record_exe = [path_join(LIBRER_EXECUTABLE_DIR,'record')]
                 execution_info='PyInstaller'
 
                 if running_in_flatpak():
@@ -7271,7 +7281,7 @@ if __name__ == "__main__":
                     DATA_DIR = sep.join([XDG_DATA_HOME,'librer','data'])
                     execution_info='PyInstaller in Flatpak'
             else:
-                record_exe = [sys.executable,sep.join([LIBRER_EXECUTABLE_DIR,'record.py']) ]
+                record_exe = [sys.executable,path_join(LIBRER_EXECUTABLE_DIR,'record.py')]
 
         #print(f'{is_frozen=}\n{record_exe=}\n')
 

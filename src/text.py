@@ -210,6 +210,22 @@ class LANGUAGES:
             'it': 'Aggiungi percorsi da scansionare.',
             'fr': 'Ajouter des chemins à analyser.'
         },
+        'Invalid scan path': {
+            'pl': 'Nieprawidłowa ścieżka skanowania',
+            'es': 'Ruta de escaneo no válida',
+            'ru': 'Недопустимый путь сканирования',
+            'de': 'Ungültiger Scanpfad',
+            'it': 'Percorso di scansione non valido',
+            'fr': 'Chemin d’analyse invalide'
+        },
+        'The scan path does not exist or is not a directory.': {
+            'pl': 'Ścieżka skanowania nie istnieje lub nie jest katalogiem.',
+            'es': 'La ruta de escaneo no existe o no es un directorio.',
+            'ru': 'Путь сканирования не существует или не является каталогом.',
+            'de': 'Der Scanpfad ist nicht vorhanden oder kein Verzeichnis.',
+            'it': 'Il percorso di scansione non esiste o non è una cartella.',
+            'fr': 'Le chemin d’analyse n’existe pas ou n’est pas un dossier.'
+        },
         'Alias record name': {
             'pl': 'Alias nazwy rekordu',
             'es': 'Nombre alias del registro',

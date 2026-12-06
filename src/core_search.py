@@ -36,7 +36,7 @@ class LibrerCoreSearchMixin:
         self.log.info('create_new_record')
         self_log_info = self.log.info
 
-        new_file_path = sep.join([self.db_dir,f're.{int(time())}{new_label_filename}.dat'])
+        new_file_path = path_join(self.db_dir,f're.{int(time())}{new_label_filename}.dat')
 
         command = list(self.record_exe)
         command.append('create')
@@ -68,7 +68,7 @@ class LibrerCoreSearchMixin:
                 subprocess = uni_popen(command,stdin=PIPE)
             except Exception as re:
                 print('create_new_record threaded_run run error',re)
-                info_semi_list[0].append(f'create_new_record threaded_run run error: {re}')
+                info_semi_list[0]=f'create_new_record threaded_run run error: {re}'
                 sys.exit() #thread
 
             processes_semi_list[0]=subprocess
@@ -161,6 +161,9 @@ class LibrerCoreSearchMixin:
 
         job.join()
         ###########################################
+
+        if info_semi_list[0]:
+            self_log_info(info_semi_list[0])
 
         #nie wiadomo czy przerwano na skanie czy cde
         new_record = self.create()

@@ -31,13 +31,20 @@ from subprocess import run as subprocess_run
 from pathlib import Path as pathlib_Path
 from os import cpu_count,scandir,stat,sep,name as os_name,remove as os_remove,rename
 from os.path import abspath,basename,dirname,join as path_join
+from stat import FILE_ATTRIBUTE_HIDDEN as stat_FILE_ATTRIBUTE_HIDDEN
 import sys
 from time import sleep, perf_counter,time,strftime,localtime,mktime
 
 windows = bool(os_name=='nt')
 
 def is_hidden_win(filepath):
-    return bool(stat(filepath).st_file_attributes & stat_FILE_ATTRIBUTE_HIDDEN)
+    try:
+        # DirEntry.stat() avoids converting the entry back to a path and keeps
+        # one inaccessible item from aborting the scan of its whole folder.
+        file_stat = filepath.stat(follow_symlinks=False) if hasattr(filepath, 'stat') else stat(filepath)
+        return bool(file_stat.st_file_attributes & stat_FILE_ATTRIBUTE_HIDDEN)
+    except (OSError, AttributeError):
+        return False
 
 def is_hidden_lin(filepath):
     return basename(abspath(filepath)).startswith('.')

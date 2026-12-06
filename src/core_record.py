@@ -190,7 +190,7 @@ class LibrerRecord:
         filenames_set_add = filenames_set.add
 
         if windows:
-            exclude_str=exclude_str.upper()
+            exclude_str=(exclude_str or '').upper()
 
         exclude=tuple(exclude_str.split(';' if windows else ':')) if exclude_str else None
 
@@ -384,7 +384,13 @@ class LibrerRecord:
 
         time_end = perf_counter()
 
-        self.header.free=disk_usage(self.header.scan_path).free
+        try:
+            self.header.free=disk_usage(self.header.scan_path).free
+        except Exception as e:
+            # Network, removable, or permission-restricted Windows paths may
+            # be scannable even when free-space lookup is unavailable.
+            print_func(('info',f'disk usage unavailable for {self.header.scan_path}: {e}'),True)
+            self.header.free=-1
 
         self.header.scanning_time = time_end-time_start
 
