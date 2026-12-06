@@ -1,0 +1,1369 @@
+####################################################################################
+#
+#  Copyright (c) 2023-2026 Piotr Jochymek
+#
+#  MIT License
+#
+#  Permission is hereby granted, free of charge, to any person obtaining a copy
+#  of this software and associated documentation files (the "Software"), to deal
+#  in the Software without restriction, including without limitation the rights
+#  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+#  copies of the Software, and to permit persons to whom the Software is
+#  furnished to do so, subject to the following conditions:
+#
+#  The above copyright notice and this permission notice shall be included in all
+#  copies or substantial portions of the Software.
+#
+#  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+#  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+#  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+#  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+#  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+#  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+#  SOFTWARE.
+#
+####################################################################################
+
+"""GuiRecords methods extracted from librer.py."""
+from librer import *
+from gui_decorators import block, block_and_log, key_press_guard, logwrapper, restore_status_line
+
+class GuiRecordsMixin:
+    def scan_wrapper(self):
+        gc_disable()
+        gc_collect()
+
+        group = self.scan_dialog_group
+
+        path_to_scan_from_entry = str(abspath(self.path_to_scan_entry_var.get()))
+
+        old_records_to_remove=self.scan_path_2_records.get(path_to_scan_from_entry,[]) if self.cfg.get(CFG_KEY_check_duplicate_path) else []
+
+        if self.scanning_in_progress:
+            l_warning('scan_wrapper collision')
+            return
+
+        if self.scan_label_entry_var.get()=='':
+            self.scan_label_entry_var.set(platform_node() + ':' + path_to_scan_from_entry )
+            #self.get_info_dialog_on_scan().show('Error. Empty label.','Set internal label.')
+            #return
+
+        self.scanning_in_progress=True
+
+        compression_level = self.scan_compr_var_int.get()
+        max_subprocesses = self.scan_max_subprocesses_var_int.get()
+
+        try:
+            if self.scan(compression_level,max_subprocesses,group):
+                self.scan_dialog_hide_wrapper()
+
+                if self.new_created_record:
+                    self.single_record_show(self.new_created_record)
+
+                    if old_records_to_remove:
+                        self.resolve_duplicate_scan_records(old_records_to_remove,self.new_created_record)
+
+                    new_created_record_item=self.record_to_item[self.new_created_record]
+
+                    self.select_and_focus(new_created_record_item)
+                    self.tree.focus(new_created_record_item)
+                    self.wrapped_see(new_created_record_item)
+                    self.tree_on_select()
+
+                    self.new_created_record=None
+
+        except Exception as e:
+            l_error(f'scan_wraper: {e}')
+            self.status(f'scan_wraper {e}')
+            self.scan_dialog_hide_wrapper()
+
+        self.scanning_in_progress=False
+        gc_collect()
+        gc_enable()
+    def scan_dialog_hide_wrapper(self):
+        self.path_is_dropped=False
+
+        self.scan_dialog.hide()
+        self.tree.focus_set()
+
+        self.tree_on_select()
+    @restore_status_line
+    @logwrapper
+    def scan(self,compression_level,max_subprocesses,group=None):
+        path_to_scan_raw = self.path_to_scan_entry_var.get().strip()
+
+        if not path_to_scan_raw:
+            self.get_info_dialog_on_scan().show('Error. ' + STR('No paths to scan.'),STR('Add paths to scan.'))
+            return False
+
+        path_to_scan_from_entry = normpath(abspath(path_to_scan_raw))
+        if not isdir(path_to_scan_from_entry):
+            self.get_info_dialog_on_scan().show(
+                STR('Invalid scan path'),
+                STR('The scan path does not exist or is not a directory.')
+            )
+            return False
+
+        #weryfikacja
+        for e in range(self.CDE_ENTRIES_MAX):
+            if self.CDE_use_var_list[e].get():
+                mask = self.CDE_mask_var_list[e].get().strip()
+                if not mask:
+                    self.get_info_dialog_on_scan().show(STR('Wrong mask expression'),STR('Empty mask nr') + f':{e+1}.')
+                    return False
+                exe = self.CDE_executable_var_list[e].get().strip()
+                if not exe:
+                    self.get_info_dialog_on_scan().show(STR('Wrong executable'),STR('Empty executable nr') + f':{e+1}.')
+                    return False
+
+                #PARAM_INDICATOR_SIGN
+
+                executable = self.CDE_executable_var_list[e].get()
+                parameters = self.CDE_parameters_var_list[e].get()
+                shell = self.CDE_shell_var_list[e].get()
+
+                command,command_info = get_command(executable,parameters,'dummy full_file_path',shell)
+
+        all_timeout_set = True
+        for e in range(self.CDE_ENTRIES_MAX):
+            if self.CDE_use_var_list[e].get():
+                timeout = self.CDE_timeout_var_list[e].get().strip()
+
+                try:
+                    timeout_int = int(timeout)
+                except:
+                    all_timeout_set = False
+
+        if not all_timeout_set:
+            ask_dialog = self.get_ask_dialog_on_scan()
+            ask_dialog.show(STR('CDE Timeout not set'),STR('Continue without Custom Data Extractor timeout ?'))
+
+            if not ask_dialog.res_bool:
+                return False
+
+
+        self.last_dir = path_to_scan_from_entry
+
+        new_label = self.scan_label_entry_var.get()
+        new_label_filename=safe_filename(new_label)
+
+        self.main_update()
+
+        #############################
+        self_progress_dialog_on_scan = self.progress_dialog_on_scan = self.get_progress_dialog_on_scan()
+        self_progress_dialog_on_scan_lab = self_progress_dialog_on_scan.lab
+        self_progress_dialog_on_scan_area_main_update = self_progress_dialog_on_scan.area_main.update
+
+        self_progress_dialog_on_scan_progr1var = self_progress_dialog_on_scan.progr1var
+        self_progress_dialog_on_scan_progr2var = self_progress_dialog_on_scan.progr2var
+
+        self_progress_dialog_on_scan_lab_r1_config = self_progress_dialog_on_scan.lab_r1.config
+        self_progress_dialog_on_scan_lab_r2_config = self_progress_dialog_on_scan.lab_r2.config
+
+        str_self_progress_dialog_on_scan_abort_button = str(self_progress_dialog_on_scan.abort_button)
+        str_self_progress_dialog_on_scan_abort_single_button = str(self_progress_dialog_on_scan.abort_single_button)
+
+        self_progress_dialog_on_scan.abort_single_button.pack_forget()
+        #############################
+
+        self_tooltip_message = self.tooltip_message
+        self_configure_tooltip = self.configure_tooltip
+
+        self_tooltip_message[str_self_progress_dialog_on_scan_abort_button]=STR('If you abort at this stage,\nData record will not be created.')
+        self_progress_dialog_on_scan.abort_button.configure(image=self.ico_abort,text=STR("Cancel"),compound='left',width=15)
+
+        self.scan_dialog.widget.update()
+
+        self.action_abort=False
+        self_progress_dialog_on_scan.abort_button.configure(state='normal')
+
+        self_progress_dialog_on_scan.lab_l1.configure(text=STR('CDE Total space:'))
+        self_progress_dialog_on_scan.lab_l2.configure(text=STR('CDE Files number:'))
+
+        self_progress_dialog_on_scan_update_lab_text = self.progress_dialog_on_scan.update_lab_text
+        self_progress_dialog_on_scan_update_lab_image = self_progress_dialog_on_scan.update_lab_image
+        self_ico_empty = self.ico_empty
+
+        self_progress_dialog_on_scan_update_lab_text(1,'')
+        self_progress_dialog_on_scan_update_lab_image(2,self_ico_empty)
+        self_progress_dialog_on_scan_update_lab_text(3,'')
+        self_progress_dialog_on_scan_update_lab_text(4,'')
+
+        self_progress_dialog_on_scan.show(STR('Creating new data record (scanning)'))
+
+        local_bytes_to_str = bytes_to_str
+
+        self_progress_dialog_on_scan_progr1var.set(0)
+        self_progress_dialog_on_scan_lab_r1_config(text='- - - -')
+        self_progress_dialog_on_scan_progr2var.set(0)
+        self_progress_dialog_on_scan_lab_r2_config(text='- - - -')
+
+        wait_var=BooleanVar()
+        wait_var.set(False)
+
+        self_progress_dialog_on_scan_lab[2].configure(image='',text='')
+
+        any_cde_enabled=False
+        cde_sklejka_list=[]
+        cde_list=[]
+
+        for e in range(self.CDE_ENTRIES_MAX):
+            mask = self.CDE_mask_var_list[e].get().strip()
+            smin = self.CDE_size_min_var_list[e].get().strip()
+            smax = self.CDE_size_max_var_list[e].get().strip()
+            exe = self.CDE_executable_var_list[e].get().strip()
+            pars = self.CDE_parameters_var_list[e].get().strip()
+            shell = self.CDE_shell_var_list[e].get()
+            timeout = self.CDE_timeout_var_list[e].get().strip()
+            crc = self.CDE_crc_var_list[e].get()
+
+            smin_int = str_to_bytes(smin)
+            smax_int = str_to_bytes(smax)
+
+            try:
+                timeout_int = int(timeout)
+            except:
+                timeout_int = None
+
+            line_list = [
+            '1' if self.CDE_use_var_list[e].get() else '0',
+            mask,
+            smin,
+            smax,
+            exe,
+            pars,
+            '1' if shell else '0',
+            timeout,
+            '1' if self.CDE_crc_var_list[e].get() else '0' ]
+
+            cde_sklejka_list.append(line_list)
+
+            if self.CDE_use_var_list[e].get():
+                any_cde_enabled=True
+
+                cde_list.append( (
+                    tuple([elem.strip() for elem in mask.split(',')]),
+                    bool(smin_int>=0),
+                    smin_int,
+                    bool(smax_int>=0),
+                    smax_int,
+                    exe,
+                    pars,
+                    shell,
+                    timeout_int,
+                    crc ) )
+
+        self.cfg.set(CFG_KEY_CDE_SETTINGS,cde_sklejka_list)
+
+        check_dev = self.single_device.get()
+
+        #################################################################################################################################################
+
+        include_hidden=self.cfg.get(CFG_KEY_include_hidden)
+        #exclude=tuple(self.cfg_get(CFG_EXCLUDE).split(';' if windows else ':'))
+        exclude=self.cfg_get(CFG_EXCLUDE)
+
+        try:
+            file=path_join(self.temp_dir,SCAN_JSON_FILE)
+            l_info(f'writing file:{file}')
+            with open(file, "w") as f:
+                f.write(json_dumps({"label":new_label,"path":path_to_scan_from_entry,"dev":check_dev,"compression":compression_level,"max_subprocesses":max_subprocesses,"cde":cde_list,"hidden":include_hidden,"exclude":exclude}))
+                #f.write(json_dumps([new_label,path_to_scan_from_entry,check_dev,compression_level,max_subprocesses,cde_list,include_hidden,exclude]))
+
+        except Exception as e:
+            print(e)
+        else:
+            creation_thread=Thread(target=lambda : librer_core.create_new_record(self.temp_dir,self.single_record_show_schedule,new_label_filename,group),daemon=True)
+            creation_thread.start()
+
+            creation_thread_is_alive = creation_thread.is_alive
+
+            #############################
+
+            self_progress_dialog_on_scan_progr1var_set = self.progress_dialog_on_scan.progr1var.set
+            self_progress_dialog_on_scan_progr2var_set = self.progress_dialog_on_scan.progr2var.set
+
+            self_progress_dialog_on_scan_lab_r1_config = self.progress_dialog_on_scan.lab_r1.config
+            self_progress_dialog_on_scan_lab_r2_config = self.progress_dialog_on_scan.lab_r2.config
+
+            update_once=True
+
+            prev_curr_files = curr_files = 0
+
+            wait_var=BooleanVar()
+            wait_var_set = wait_var.set
+            wait_var_get = wait_var.get
+            wait_var_set(False)
+
+            self_main_after = self.main.after
+            self_main_wait_variable = self.main.wait_variable
+
+            self_get_hg_ico = self.get_hg_ico
+
+            self_tooltip_message[str_self_progress_dialog_on_scan_abort_button]=STR('If you abort at this stage,\nData record will not be created.')
+            self_configure_tooltip(str_self_progress_dialog_on_scan_abort_button)
+
+            time_to_show_busy_sign=0
+
+            switch_done=False
+
+            prev_stage=-1
+            while creation_thread_is_alive():
+                try:
+                    now=time()
+                    ######################################################################################
+
+                    if self.action_abort:
+                        librer_core.abort()
+                        self.action_abort=False
+                    elif self.action_abort_single:
+                        librer_core.abort_single()
+                        self.action_abort_single=False
+
+                    if prev_stage!=librer_core.stage:
+                        self_progress_dialog_on_scan_update_lab_text(0,'')
+                        self_progress_dialog_on_scan_update_lab_text(1,'')
+                        self_progress_dialog_on_scan_update_lab_image(2,self_ico_empty)
+                        self_progress_dialog_on_scan_update_lab_text(3,'')
+                        self_progress_dialog_on_scan_update_lab_text(4,'')
+                        prev_stage=librer_core.stage
+                        switch_done=False
+
+                    if librer_core.stage==0: #scan stage
+                        if not switch_done:
+                            self_progress_dialog_on_scan.widget.title(STR('Creating new data record (scanning)'))
+                            self_progress_dialog_on_scan.abort_single_button.pack_forget()
+                            switch_done=True
+
+                        change3 = self_progress_dialog_on_scan_update_lab_text(3,local_bytes_to_str(librer_core.stdout_sum_size) )
+                        change4 = self_progress_dialog_on_scan_update_lab_text(4,'%s files' % fnumber(librer_core.stdout_quant_files) )
+                    elif librer_core.stage==1: #cde stage
+                        if not switch_done:
+                            self_progress_dialog_on_scan.widget.title(STR('Creating new data record (Custom Data Extraction)'))
+                            self_progress_dialog_on_scan.abort_single_button.pack(side='left', anchor='center',padx=5,pady=5)
+
+                            if max_subprocesses==1:
+                                self_progress_dialog_on_scan.abort_single_button.configure(image=self.ico_abort,text=STR('Abort single file'),compound='left',width=15,command=self.abort_single,state='normal')
+                            else:
+                                self_progress_dialog_on_scan.abort_single_button.configure(image=self.ico_abort,text=STR('Abort single file'),compound='left',width=15,state='disabled')
+
+                            self_progress_dialog_on_scan.abort_button.configure(image=self.ico_abort,text=STR('Abort'),compound='left',width=15,state='normal')
+
+                            self_tooltip_message[str_self_progress_dialog_on_scan_abort_button]=STR('If you abort at this stage,\nCustom Data will be incomplete.')
+                            self_tooltip_message[str_self_progress_dialog_on_scan_abort_single_button]=STR('ABORT_PROGRESS_TOOLTIP')
+                            switch_done=True
+
+                        change3 = self_progress_dialog_on_scan_update_lab_text(3,STR('Extracted Custom Data: ') + local_bytes_to_str(librer_core.stdout_cde_size_extracted) )
+                        change4 = self_progress_dialog_on_scan_update_lab_text(4,STR('Extraction Errors : ') + fnumber(librer_core.stdout_cde_errors_quant_all) )
+
+                        files_q = librer_core.stdout_files_cde_quant
+
+                        files_size = librer_core.stdout_files_cde_size
+                        files_size_perc = files_size * 100.0 / librer_core.stdout_files_cde_size_sum if librer_core.stdout_files_cde_size_sum else 0
+
+                        self_progress_dialog_on_scan_progr1var_set(files_size_perc)
+                        self_progress_dialog_on_scan_progr2var_set(files_q * 100.0 / librer_core.stdout_files_cde_quant_sum if librer_core.stdout_files_cde_quant_sum else 0)
+
+                        self_progress_dialog_on_scan_lab_r1_config(text=f'{local_bytes_to_str(librer_core.stdout_files_cde_size)} / {local_bytes_to_str(librer_core.stdout_files_cde_size_sum)}')
+                        self_progress_dialog_on_scan_lab_r2_config(text=f'{fnumber(files_q)} / {fnumber(librer_core.stdout_files_cde_quant_sum)}')
+
+                    else:
+                        change3 = False
+                        change4 = False
+
+                        self_progress_dialog_on_scan.abort_button.configure(state='disabled')
+                        self_progress_dialog_on_scan.abort_single_button.configure(state='disabled')
+
+                        if len(librer_core.stdout_info_line_current)>50:
+                            change0 = self_progress_dialog_on_scan_update_lab_text(0,f'...{librer_core.stdout_info_line_current[-50:]}')
+                        else:
+                            change0 = self_progress_dialog_on_scan_update_lab_text(0,librer_core.stdout_info_line_current)
+
+                    ###############################################
+                    if change3 or change4:
+                        time_to_show_busy_sign=now+1.0
+
+                        if update_once:
+                            update_once=False
+                            self_progress_dialog_on_scan_update_lab_image(2,self_ico_empty)
+                            self_progress_dialog_on_scan_update_lab_text(0,'')
+                    else :
+                        if now>time_to_show_busy_sign:
+                            if len(librer_core.stdout_info_line_current)>50:
+                                change0 = self_progress_dialog_on_scan_update_lab_text(0,f'...{librer_core.stdout_info_line_current[-50:]}')
+                            else:
+                                change0 = self_progress_dialog_on_scan_update_lab_text(0,librer_core.stdout_info_line_current)
+
+                            self_progress_dialog_on_scan_update_lab_image(2,self_get_hg_ico())
+                            update_once=True
+                    ###############################################
+
+                except Exception as e:
+                    print(e)
+                    l_error(e)
+                    change0 = self_progress_dialog_on_scan_update_lab_text(0,str(e))
+
+                self_main_after(25,lambda : wait_var_set(not wait_var_get()))
+                self_main_wait_variable(wait_var)
+
+                ######################################################################################
+
+            creation_thread.join()
+
+        self_progress_dialog_on_scan.hide(True)
+
+        #################################################################################################################################################
+
+        self.cfg.set(CFG_KEY_SINGLE_DEVICE,check_dev)
+        self.cfg.write()
+
+        self_progress_dialog_on_scan_update_lab_text(1,'')
+        self_progress_dialog_on_scan_update_lab_image(2,self_ico_empty)
+        self_progress_dialog_on_scan_update_lab_text(3,'')
+        self_progress_dialog_on_scan_update_lab_text(4,'')
+
+        self_progress_dialog_on_scan.abort_single_button.configure(state='disabled')
+        self_progress_dialog_on_scan.abort_button.configure(state='disabled')
+
+        self_progress_dialog_on_scan_update_lab_image(2,self_ico_empty)
+        ##################################
+
+        self.find_clear()
+
+        return True
+    def resolve_duplicate_scan_records(self,old_records,new_record):
+        dialog=self.get_simple_question_dialog()
+        old_records=sorted(old_records,key=lambda record:record.header.label.casefold())
+        max_listed_records=10
+        record_names=[record.header.label for record in old_records[:max_listed_records]]
+        if len(old_records)>max_listed_records:
+            record_names.append(STR('More records omitted from this list'))
+
+        message=(
+            STR('Existing records with the same scanned path:') + f' {len(old_records)}\n\n'
+            + '\n'.join('• ' + name for name in record_names)
+            + '\n\n' + STR('New record:') + ' ' + new_record.header.label
+            + '\n\n' + STR('Replace all matching old records with this new record? This operation cannot be undone.')
+        )
+
+        if not hasattr(self,'duplicate_scan_global_option_var'):
+            self.duplicate_scan_global_option_var=BooleanVar()
+            self.duplicate_scan_global_option_cb=Checkbutton(
+                dialog.area_main,
+                text=STR('Turn off this prompt globally in Settings'),
+                variable=self.duplicate_scan_global_option_var,
+            )
+            self.duplicate_scan_global_option_cb.grid(row=1,column=0,sticky='w',padx=5,pady=4)
+
+        option_cb=self.duplicate_scan_global_option_cb
+        option_var=self.duplicate_scan_global_option_var
+        option_cb.configure(text=STR('Turn off this prompt globally in Settings'))
+        option_var.set(False)
+        option_cb.grid()
+        dialog.duplicate_prompt_decision=False
+
+        def keep_existing_records():
+            dialog.res_bool=False
+            dialog.duplicate_prompt_decision=True
+            dialog.hide(True)
+
+        dialog.label.configure(wraplength=760)
+        dialog.ok_button.configure(text=STR('Replace all'))
+        dialog.cancel_button.configure(text=STR('Keep all'),command=keep_existing_records)
+        try:
+            dialog.show(STR('Replace records with the same scanned path?'),message)
+            replace_old_records=dialog.res_bool
+            decision_made=dialog.res_bool or dialog.duplicate_prompt_decision
+            disable_future_prompt=option_var.get() if decision_made else False
+        finally:
+            option_cb.grid_remove()
+            dialog.label.configure(wraplength=0)
+            dialog.ok_button.configure(text='OK')
+            dialog.cancel_button.configure(text=STR('Cancel'),command=dialog.hide)
+
+        if disable_future_prompt:
+            self.cfg.set(CFG_KEY_check_duplicate_path,False)
+            if hasattr(self,'check_duplicate_path_var'):
+                self.check_duplicate_path_var.set(False)
+            self.cfg.write()
+
+        if replace_old_records:
+            for record in old_records:
+                self.remove_record(record,new_record,confirmed=True)
+    def remove_record(self,record_to_delete,new_record_par=None,confirmed=False):
+        if not confirmed:
+            dialog=self.get_simple_question_dialog()
+            title=STR('Delete old data record with the same scanned path ?') if new_record_par else STR('Delete selected data record ?')
+
+            record_2delete_info=("Old record:\n\n" if new_record_par else "") + librer_core.record_info_alias_wrapper(record_to_delete,record_to_delete.txtinfo_medium)
+            new_record_info="\n\nNew record:\n\n" + librer_core.record_info_alias_wrapper(new_record_par,new_record_par.txtinfo_medium) if new_record_par else ""
+
+            message=record_2delete_info + new_record_info
+            if new_record_par:
+                message += "\n\n" + "Custom Data and filestrucure in the old record may be different !"
+            message += "\n\n" + "This operation cannot be undone !"
+
+            dialog.show(title,message)
+            if not dialog.res_bool:
+                self.update_records_stats()
+                return False
+
+        record_item=self.record_to_item[record_to_delete]
+        self.tree.delete(record_item)
+
+        group=librer_core.get_record_group(record_to_delete)
+        size=record_to_delete.header.sum_size
+
+        del self.record_to_item[record_to_delete]
+        del self.item_to_record[record_item]
+
+        res=librer_core.delete_record(record_to_delete)
+        l_info(f'deleted file:{res}')
+
+        if group:
+            self.group_to_size_sum[group]-=size
+            self.single_group_update_size(group)
+
+            if not new_record_par:
+                if group_item:=self.group_to_item[group]:
+                    self.select_and_focus(group_item)
+                    self.tree.focus(group_item)
+                    self.wrapped_see(group_item)
+                    self.tree_on_select()
+
+        self.find_clear()
+        self.status_record.configure(image=self.ico_empty,text='---',compound='left')
+
+        if remaining_items:=self.tree.get_children():
+            if not new_record_par:
+                if item:=remaining_items[0]:
+                    self.tree.focus(item)
+                    self.tree_on_select()
+        else:
+            self.sel_item=None
+
+        self.tree.focus_set()
+        self.update_records_stats()
+        return True
+    def delete_action(self):
+        if not self.block_processing_stack:
+            item = self.sel_item
+
+            is_group = bool(self.tree.tag_has(self.GROUP,item))
+            is_record = bool(self.tree.tag_has(self.RECORD_RAW,item) or self.tree.tag_has(self.RECORD,item))
+
+            if self.current_record and is_record:
+                self.remove_record(self.current_record)
+
+            elif self.current_group and is_group:
+                self.remove_group()
+    def set_scan_label_entry_values(self):
+        path_to_scan_from_entry = str(abspath(self.path_to_scan_entry_var.get()))
+
+        self.scan_label_entry_values_set=set()
+        for record_temp in self.scan_path_2_records.get(path_to_scan_from_entry,[]):
+            self.scan_label_entry_values_set.add(record_temp.header.label)
+            self.scan_label_entry_var.set(record_temp.header.label)
+
+        self.scan_label_entry.configure(values=sorted(self.scan_label_entry_values_set))
+    def scan_dialog_show(self):
+        dialog = self.get_scan_dialog()
+        default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
+        self.scan_compr_var.set(default_compression)
+        self.scan_compr_var_int.set(default_compression)
+        default_max_subprocesses=self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)
+        self.scan_max_subprocesses_var.set(default_max_subprocesses)
+        self.scan_max_subprocesses_var_int.set(default_max_subprocesses)
+
+        if not self.path_is_dropped:
+            self.set_scan_label_entry_values()
+
+        group = None
+        if self.current_group:
+            group = self.current_group
+        elif self.current_record :
+            if group_temp:=librer_core.get_record_group(self.current_record):
+                group = group_temp
+
+        if group:
+            dialog.widget.title(STR('Create new data record in group:') + f'{group}' )
+            self.scan_dialog_group = group
+        else:
+            dialog.widget.title( STR('Create new data record') )
+            self.scan_dialog_group = None
+
+        self.status(STR("Opening dialog ..."))
+        e=0
+        sklejka_settings = self.cfg.get(CFG_KEY_CDE_SETTINGS)
+
+        do_clear_settings = False
+        if sklejka_settings:
+            for e_section in sklejka_settings:
+                try:
+                    v1,v2,v3,v4,v5,v6,v7,v8,v9 = e_section
+
+                    self.CDE_use_var_list[e].set(bool(v1=='1'))
+                    self.CDE_mask_var_list[e].set(v2)
+                    self.CDE_size_min_var_list[e].set(v3)
+                    self.CDE_size_max_var_list[e].set(v4)
+                    self.CDE_executable_var_list[e].set(v5)
+                    self.CDE_parameters_var_list[e].set(v6)
+                    self.CDE_shell_var_list[e].set(bool(v7=='1'))
+                    self.CDE_timeout_var_list[e].set(v8)
+                    self.CDE_crc_var_list[e].set(bool(v9=='1'))
+                    e+=1
+                except Exception as exc:
+                    print(exc,e,e_section)
+                    do_clear_settings=True
+
+                    break
+        else:
+            do_clear_settings=True
+
+        if do_clear_settings:
+            for e in range(self.CDE_ENTRIES_MAX):
+                self.CDE_use_var_list[e].set(False)
+                self.CDE_mask_var_list[e].set('')
+                self.CDE_size_min_var_list[e].set('')
+                self.CDE_size_max_var_list[e].set('')
+                self.CDE_executable_var_list[e].set('')
+                self.CDE_parameters_var_list[e].set('')
+                self.CDE_shell_var_list[e].set(False)
+                self.CDE_timeout_var_list[e].set('')
+                self.CDE_crc_var_list[e].set(False)
+
+            self.cfg.set(CFG_KEY_CDE_SETTINGS,[])
+            self.cfg.write()
+
+        for e in range(self.CDE_ENTRIES_MAX):
+            self.use_checkbutton_mod(e,False)
+
+        self.configure_scan_button()
+
+        dialog.do_command_after_show=lambda : self.status("")
+
+        if not self.path_is_dropped:
+            prop_scan_path=self.current_record.header.scan_path if self.current_record else None
+            prop_label=self.current_record.header.label if self.current_record else None
+
+            self.path_to_scan_entry_var.set(prop_scan_path)
+            self.scan_label_entry_var.set(prop_label)
+            self.set_scan_label_entry_values()
+
+        dialog.show()
+    def set_dev_to_scan_menu(self):
+        self.drives_menu.delete(0,'end')
+
+        if not windows:
+            try:
+                labes_dict = get_dev_labes_dict()
+            except Exception as lsblk_ex:
+                print(lsblk_ex)
+
+        l_info("scanning_for_partitions")
+        for part in disk_partitions(all=False):
+            filesystem_label=None
+            l_info(f"{part=},{part.opts=},{part.fstype=},{part.mountpoint}")
+
+            if windows:
+                if not part.fstype:
+                    # skip cd-rom drives with no disk in it; they may raise
+                    # ENOENT, pop-up a Windows GUI error for a non-ready
+                    # partition or just hang.
+                    continue
+
+                try:
+                    filesystem_label = GetVolumeInformation(part.mountpoint)[0]
+                except Exception as lab_ex:
+                    print(lab_ex)
+            else:
+                try:
+                    filesystem_label = labes_dict[part.mountpoint]
+                except Exception as lab_ex:
+                    print(lab_ex)
+
+            if part.fstype != 'squashfs':
+                self.drives_menu.add_command(label=f'{part.mountpoint} ({filesystem_label})' if filesystem_label else part.mountpoint,command = lambda dev=part.mountpoint,label=filesystem_label : self.set_dev_to_scan(dev,label) )
+    def set_dev_to_scan(self,dev,label=None):
+        self.path_to_scan_entry_var.set(dev)
+        new_val=label if label else dev
+        self.scan_label_entry_var.set(new_val)
+
+        self.set_scan_label_entry_values()
+
+        self.scan_label_entry.selection_range(0, 'end')
+    def set_path_to_scan(self):
+        initialdir = self.last_dir if self.last_dir else self.cwd
+        if res:=askdirectory(title=STR('Select Directory'),initialdir=initialdir,parent=self.scan_dialog.area_main):
+            self.last_dir = res
+            self.path_to_scan_entry_var.set(normpath(abspath(res)))
+            self.scan_label_entry.focus_set()
+            new_val=platform_node() + ':' + str(abspath(self.path_to_scan_entry_var.get()))
+            self.scan_label_entry_var.set(new_val)
+
+            self.scan_label_entry_values_set={new_val}
+            self.scan_label_entry.configure(values=sorted(self.scan_label_entry_values_set))
+            self.scan_label_entry.selection_range(0, 'end')
+    def threaded_simple_run(self,command_list,shell):
+        l_info(f'threaded_simple_run {command_list=}')
+        output_list_append = self.output_list.append
+
+        try:
+            self.subprocess = uni_popen(command_list,shell)
+        except Exception as re:
+            print('test run error',re,flush = True)
+            output_list_append(str(re))
+        else:
+            subprocess_stdout_readline = self.subprocess.stdout.readline
+            subprocess_poll = self.subprocess.poll
+            while True:
+                try:
+                    line = subprocess_stdout_readline()
+                except Exception as le:
+                    #print(command_list,le,flush = True)
+                    line = f'{le}'
+                    self.test_decoding_error = True
+
+                self.info_line = line
+                output_list_append(line.rstrip('\n\r'))
+
+                if not line and subprocess_poll() is not None:
+                    self.returncode[0]=self.subprocess.returncode
+                    break
+
+        self.subprocess = True
+        sys.exit(0) #thread
+    def abort_single(self):
+        self.status(STR("Abort single pressed ..."))
+        l_info("Abort single pressed ...")
+        self.action_abort_single=True
+    def kill_test(self):
+        if self.subprocess and self.subprocess!=True:
+            kill_subprocess(self.subprocess)
+    def cde_test(self,e):
+        initialdir = self.last_dir if self.last_dir else self.cwd
+        if full_file_path:=askopenfilename(title=STR('Select File'),initialdir=initialdir,parent=self.scan_dialog.area_main,filetypes=( (STR("All Files"),"*.*"),(STR("All Files"),"*") ) ):
+            self.last_dir=dirname(full_file_path)
+
+            executable = self.CDE_executable_var_list[e].get()
+            parameters = self.CDE_parameters_var_list[e].get()
+            shell = self.CDE_shell_var_list[e].get()
+            timeout = self.CDE_timeout_var_list[e].get()
+
+            try:
+                timeout_int = int(timeout)
+            except:
+                timeout_int = None
+
+            command,command_info = get_command(executable,parameters,normpath(full_file_path),shell)
+
+            info = command_info + '\n' + ( ('\ntimeout:' + str(timeout_int)) if timeout_int else '') + f'\nshell:{"Yes" if shell else "No"}'
+
+            ask_dialog = self.get_text_ask_dialog_on_scan()
+            simple_progress_dialog_scan = self.get_simple_progress_dialog_on_scan()
+
+            ask_dialog.show(STR('Test Custom Data Extractor on selected file ?'),info)
+            self.store_text_dialog_fields(ask_dialog)
+
+            wait_var=BooleanVar()
+            wait_var.set(False)
+
+            self_main_after = self.main.after
+            self_main_wait_variable = self.main.wait_variable
+            wait_var_set = wait_var.set
+            wait_var_get = wait_var.get
+
+            self.cfg.write()
+
+            if ask_dialog.res_bool:
+                self.returncode=[100]
+                self.output_list = []
+
+                self.action_abort=False
+                crc = False
+
+                self.test_decoding_error = False
+
+                self.subprocess = None
+
+                test_thread = Thread(target = lambda: self.threaded_simple_run(command,shell),daemon=True)
+
+                simple_progress_dialog_scan.command_on_close=self.kill_test
+
+                self.info_line=''
+                simple_progress_dialog_scan_update_lab_text = simple_progress_dialog_scan.update_lab_text
+                simple_progress_dialog_scan_update_lab_image = simple_progress_dialog_scan.update_lab_image
+                simple_progress_dialog_scan_update_lab_text(0,'')
+                simple_progress_dialog_scan_update_lab_text(1,'')
+                simple_progress_dialog_scan.show(STR('Testing selected Custom Data Extractor'))
+
+                test_thread.start()
+
+                timeout_val=time()+float(timeout_int) if timeout_int else None
+
+                while test_thread.is_alive():
+                    simple_progress_dialog_scan_update_lab_image(2,self.get_hg_ico())
+
+                    if timeout_val :
+                        time_left = timeout_val-time()
+                        if time_left>0:
+                            simple_progress_dialog_scan_update_lab_text(0,f'timeout: {int(time_left)}')
+                        else:
+                            simple_progress_dialog_scan_update_lab_text(0,'')
+                            self.output_list.append(f'Timeout {timeout_int}s.')
+                            self.kill_test()
+
+                    simple_progress_dialog_scan_update_lab_text(1,f'...{self.info_line[-50:]}')
+
+                    self_main_after(25,lambda : wait_var_set(not wait_var_get()))
+                    self_main_wait_variable(wait_var)
+
+                test_thread.join()
+
+                simple_progress_dialog_scan.hide(True)
+
+                output = '\n'.join(self.output_list).strip()
+
+                self.get_text_dialog_on_scan().show(STR('CDE Test finished') + f' {"OK" if self.returncode[0]==0 and not self.test_decoding_error else STR("with Error")}',output)
+                self.store_text_dialog_fields(self.text_dialog_on_scan)
+    def cde_up(self,e):
+        e_up=e-1
+
+        for n_list in [self.CDE_use_var_list,self.CDE_mask_var_list,self.CDE_size_min_var_list,self.CDE_size_max_var_list,self.CDE_executable_var_list,self.CDE_parameters_var_list,self.CDE_shell_var_list,self.CDE_timeout_var_list]:
+            ve = n_list[e].get()
+            v_e_up = n_list[e_up].get()
+
+            n_list[e].set(v_e_up)
+            n_list[e_up].set(ve)
+
+            self.use_checkbutton_mod(e)
+            self.use_checkbutton_mod(e_up)
+    def cde_entry_open(self,e) :
+        initialdir = self.last_dir if self.last_dir else self.cwd
+        if res:=askopenfilename(title=STR('Select File'),initialdir=initialdir,parent=self.scan_dialog.area_main,filetypes=((STR("Executable Files"),"*.exe"),(STR("Bat Files"),"*.bat"),(STR("All Files"),"*")) if windows else ((STR("Bash Files"),"*.sh"),(STR("All Files"),"*")) ):
+            self.last_dir=dirname(res)
+
+            expr = normpath(abspath(res))
+            self.CDE_executable_var_list[e].set(expr)
+    @restore_status_line
+    @block
+    def access_filestructure(self,record):
+        self.hide_tooltip()
+        self.popup_unpost()
+        self.status(STR('loading filestructure ...'))
+        self.main.update()
+        record.decompress_filestructure()
+    @restore_status_line
+    @block
+    def access_customdata(self,record):
+        self.hide_tooltip()
+        self.popup_unpost()
+        self.status(STR('loading Custom Data ...'))
+        self.main.update()
+        record.decompress_filestructure()
+        record.decompress_customdata()
+
+        item = self.record_to_item[record]
+        self.tree.item(item,image=self.ico_record_cd_loaded)
+    def set_find_result_record_index(self):
+        if self.current_record:
+            new_index=librer_core.records_sorted.index(self.current_record)
+            if self.find_result_record_index != new_index:
+                self.find_result_record_index = new_index
+                self.find_result_index=0
+    def set_find_result_indexes(self,subpath_list=None):
+        if subpath_list:
+            record = librer_core.records_sorted[self.find_result_record_index]
+
+            if record:
+                temp_index=0
+                if record.find_results:
+                    for path_tuple,res_size,res_mtime,index in record.find_results:
+                        if path_tuple==subpath_list:
+                            break
+                        else:
+                            temp_index+=1
+
+                    self.find_result_index=temp_index
+    @block
+    def locate_found_item(self,item):
+        record,path_tuple,index = self.found_item_to_data[item]
+
+        self.access_filestructure(record)
+
+        record_item = self.record_to_item[record]
+
+        current_item = record_item
+
+        self_open_item = self.open_item
+
+        self_open_item(current_item)
+
+        self_get_child_of_name = self.get_child_of_name
+        #self_tree_update = self.tree.update
+
+        for item_name in path_tuple:
+            child_item = self_get_child_of_name(record,current_item,item_name)
+
+            if child_item:
+                current_item = child_item
+                self_open_item(current_item)
+                #self_tree_update()
+                self.tree.update()
+            else:
+                self.info_dialog_on_main.show('cannot find item:',item_name)
+                break
+
+        self.visible_items_update()
+
+        #if self.find_dialog_shown:
+        #    self.tree.selection_set(current_item)
+        #else:
+        #    self.tree.focus(current_item)
+
+        self.sel_item = current_item
+        self.select_and_focus(current_item)
+    def close_item(self,item=None):
+        self.visible_items_uptodate=False
+    def open_item_with_update(self,item=None):
+        self.open_item(item)
+        self.visible_items_update()
+        if not item:
+            item=self.tree.focus()
+
+        self.wrapped_see(item, True)
+    @block
+    def open_item(self,item=None):
+        tree=self.tree
+
+        if not item:
+            item=tree.focus()
+
+        #print('open_item[1]:',item)
+        if tree.tag_has(self.GROUP,item):
+            pass
+        else:
+            children=tree.get_children(item)
+            opened = tree.set(item,'opened')
+            LUT_decode_loc = LUT_decode
+            if opened=='0' and children:
+                colname,sort_index,is_numeric,reverse,group_code,dir_code,non_dir_code = self.column_sort_last_params
+                sort_index_local=sort_index
+
+                sort_val_func = int if is_numeric else lambda x : x
+
+                tree.delete(*children)
+
+                self_FILE = self.FILE
+                self_DIR = self.DIR
+                self_SYMLINK = self.SYMLINK
+                local_bytes_to_str = bytes_to_str
+
+                new_items_values = {}
+
+                ###############################################
+                record_item,record_name,subpath_list = self.get_item_record(item)
+
+                record = self.item_to_record[record_item]
+
+                self_item_to_data_index = self.item_to_data_index
+
+                if tree.tag_has(self.RECORD_RAW,item):
+                    self.access_filestructure(record)
+
+                    self_item_to_data_index[item] = 0
+
+                    #"fs_names","fs_codes","fs_sizes","fs_times","fs_cd_nrs","fs_parents"
+
+                    self.tree.item(item,tags=self.RECORD, image=self.ico_record_cd if record.has_cd() else self.ico_record)
+                    self.tree_on_select() #tylko dla aktualizacji ikony
+
+                this_item_index=self_item_to_data_index[item]
+
+                top_entry_name,top_code,top_size,top_mtime = record.fs_names[this_item_index],record.fs_codes[this_item_index],record.fs_sizes[this_item_index],record.fs_times[this_item_index],
+
+                top_is_dir,top_is_file,top_is_symlink,top_is_bind,top_has_cd,top_has_files,top_cd_ok,top_cd_aborted,top_cd_empty,top_aux2 = LUT_decode_loc[top_code]
+
+                self_ico_folder_error = self.ico_folder_error
+                self_ico_folder_link = self.ico_folder_link
+                self_ico_folder = self.ico_folder
+                self_ico_cd_ok = self.ico_cd_ok
+                self_ico_cd_error = self.ico_cd_error
+
+                self_cd_ico_aborted = self.ico_cd_aborted
+                self_cd_ico_empty = self.ico_cd_empty
+
+                self_ico_empty = self.ico_empty
+
+                find_results_indexes = [find_result[3] for find_result in record.find_results]
+
+                self_FOUND = self.FOUND
+
+                if top_has_files:
+                    data_index=self_item_to_data_index[item]
+
+                    record_fs_names = record.fs_names
+                    record_fs_codes = record.fs_codes
+                    record_fs_sizes = record.fs_sizes
+                    record_fs_times = record.fs_times
+
+                    for child_index in record.fs_children[data_index]:
+                        entry_name = record_fs_names[child_index]
+                        code = record_fs_codes[child_index]
+                        size = record_fs_sizes[child_index]
+                        mtime = record_fs_times[child_index]
+
+                        is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode_loc[code]
+
+                        kind = self_DIR if is_dir else self_FILE
+
+                        image = (self_ico_folder_error if size==-1 else self_ico_folder_link if is_symlink or is_bind else self_ico_folder) if is_dir else (self_ico_cd_ok if cd_ok else self_cd_ico_aborted if cd_aborted else self_cd_ico_empty if cd_empty else self_ico_cd_error) if has_cd else self_ico_empty
+
+                        tags=self_SYMLINK if is_symlink or is_bind else self_FOUND if self.any_valid_find_results and child_index in find_results_indexes else ''
+
+                        #('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
+                        values = (entry_name,'','0',entry_name,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)) if mtime else '',kind)
+                        sort_index = ( dir_code if is_dir else non_dir_code , sort_val_func(values[sort_index_local]) )
+
+                        new_items_values[ ( sort_index,values,entry_name,image,bool(has_files) ) ] = (tags,child_index)
+
+                    tree_insert = tree.insert
+
+                    for (sort_index,values,entry_name,image,has_files),(tags,child_index) in sorted(new_items_values.items(),key = lambda x : x[0][0],reverse=reverse) :
+                        new_item=tree_insert(item,'end',iid=None,values=values,open=False,text=entry_name,image=image,tags=tags)
+                        self_item_to_data_index[new_item]=child_index
+
+                        if has_files:
+                            tree_insert(new_item,'end') #dummy_sub_item
+
+                    tree.set(item,'opened','1')
+                else:
+                    pass
+
+                self.visible_items_uptodate=False
+    def get_record_raw_icon(self,record):
+        return self.ico_record_raw_cd if record.has_cd() else self.ico_record_raw
+    @logwrapper
+    def groups_show(self):
+        #('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
+        self.group_to_item = {}
+        self.group_to_size_sum = {}
+
+        self.group_to_size_sum[None]=0
+        self.group_to_item[None]=''
+
+        for group in librer_core.groups:
+            self.single_group_show(group)
+    def single_group_update_size(self, group):
+        sum_size = self.group_to_size_sum[group]
+        self.tree.item(self.group_to_item[group],values=(group,group,0,'',sum_size,bytes_to_str(sum_size),0,'',self.GROUP))
+    def single_group_show(self,group):
+        self.group_to_size_sum[group]=0
+        group_item=self.tree.insert('','end',iid=None,open=False,text=group,image=self.ico_group,tags=self.GROUP)
+
+        self.group_to_item[group] = group_item
+        self.single_group_update_size(group)
+
+        self.sel_item = group_item
+        self.tree.focus(group_item)
+        self.wrapped_see(group_item)
+
+        self.tree_item_focused(group_item)
+
+        self.column_sort(self.tree)
+    def single_record_show_schedule(self,record,expand_groups=True):
+        self.new_created_record=record
+    @block_and_log
+    def single_record_show(self,record,batch_mode=False):
+        #expand_groups=True
+        size=record.header.sum_size
+
+        #('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
+        values = (librer_core.get_record_name(record),librer_core.get_record_name(record),0,record.header.scan_path,size,bytes_to_str(size),record.header.creation_time,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(record.header.creation_time)),self.RECORD)
+
+        try:
+            group = librer_core.get_record_group(record)
+            group_item = self.group_to_item[group]
+        except:
+            group_item=0
+            group=None
+
+        self_tree = self.tree
+
+        record_item=self_tree.insert(group_item,'end',iid=None,values=values,open=False,text=librer_core.get_record_name(record),image=self.get_record_raw_icon(record),tags=self.RECORD_RAW)
+        self.item_to_data_index[record_item] = None
+        self_tree.insert(record_item,'end',text='dummy') #dummy_sub_item
+
+        #self_tree.item(group_item, open = expand_groups)
+        if batch_mode:
+            self_tree.item(group_item, open = False)
+        else:
+            self_tree.item(group_item, open = True)
+
+        self.group_to_size_sum[group]+=size
+        self.single_group_update_size(group)
+
+        self.tree_sort_item(None)
+
+        self.item_to_record[record_item]=record
+        self.record_to_item[record]=record_item
+
+        if not batch_mode:
+            self_tree.focus(record_item)
+            self.wrapped_see(record_item)
+
+            self.tree_on_select()
+
+        #if expand_groups:
+        #else:
+        #    self_tree.focus(group_item)
+        #    self.wrapped_see(group_item)
+
+        self.update_records_stats()
+
+        self.record_filename_to_record[record.file_name] = record
+
+        self.main_update()
+
+        if not batch_mode:
+            self.column_sort(self_tree)
+
+        self.find_clear()
+    def update_records_stats(self):
+        records_len=len(librer_core.records)
+        sum_size=0
+        quant_files=0
+        self.scan_path_2_records=defaultdict(set)
+
+        for record_temp in librer_core.records:
+            sum_size+=record_temp.header.sum_size
+            quant_files+=record_temp.header.quant_files
+
+            self.scan_path_2_records[record_temp.header.scan_path].add(record_temp)
+
+        self.widget_tooltip(self.status_records_all,STR('Records in repository  ') + f': {records_len}\n' + STR('Sum data size         ') + f': {bytes_to_str(sum_size)}\n' + STR('Sum files quantity    ') + f': {fnumber(quant_files)}\n\n' + STR('Click to unload (free memory) data of selected record\nDouble click to unload data of all records.'),False)
+
+        self.status_records_all_configure(STR('Records') + f':{records_len}')
+    def system_wrapper(self,to_open):
+        try:
+            if windows:
+                self.status(f'opening: {to_open}')
+                startfile(to_open)
+            else:
+                command=["xdg-open",to_open]
+                command_string=' '.join(command)
+                self.status(f'executing: "{command_string}"')
+                Popen(command,start_new_session=True,env=ENV)
+        except Exception as e:
+            l_error(f'system_wrapper error:{e}')
+            self.status(f'error: {e}')
+    @logwrapper
+    def open_file(self):
+        try:
+            item=self.tree.focus()
+            record_item,record_name,subpath_list = self.get_item_record(item)
+            record = self.item_to_record[record_item]
+            file_to_open=normpath(sep.join([record.header.scan_path] + subpath_list))
+
+            l_info(f'open_file {file_to_open=}')
+
+            if path_exists(file_to_open):
+                self.system_wrapper(file_to_open)
+            else:
+                l_error(f'open_file - No File:{file_to_open}')
+                self.status(f'No File:{file_to_open}')
+        except:
+            self.get_info_dialog_on_main().show('error',file_to_open)
+            #np seleckcja na grupe
+            pass
+    @logwrapper
+    def open_location(self):
+        try:
+            item=self.tree.focus()
+            record_item,record_name,subpath_list = self.get_item_record(item)
+            record = self.item_to_record[record_item]
+            path_to_open=dirname(normpath(sep.join([record.header.scan_path] + subpath_list)))
+
+            l_info(f'open_location {path_to_open=}')
+
+            if path_exists(path_to_open):
+                self.system_wrapper(path_to_open)
+            else:
+                l_error(f'open_location - No File:{path_to_open}')
+                self.status(f'No Location:{path_to_open}')
+        except:
+            self.get_info_dialog_on_main().show('error',path_to_open)
+            #np seleckcja na grupe
+            pass
+    @logwrapper
+    def clip_copy_full_path_with_file(self):
+        try:
+            item=self.tree.focus()
+            record_item,record_name,subpath_list = self.get_item_record(item)
+            record = self.item_to_record[record_item]
+            self.main.clipboard_clear()
+            self.main.clipboard_append(normpath(sep.join([record.header.scan_path,sep.join(subpath_list)])))
+
+            if subpath_list:
+                self.status(STR('Full path copied to clipboard'))
+        except:
+            #np seleckcja na grupe
+            pass
+    @logwrapper
+    def clip_copy(self,what):
+        self.main.clipboard_clear()
+        self.main.clipboard_append(what)
+        self.status(STR('Copied to clipboard:') + '"' + str(what) + '"')
+    def return_results_tree(self):
+        if item:=self.results_tree.focus():
+            try:
+                record,subpath_list,index = self.found_item_to_data[item]
+
+                self.locate_found_item(item)
+
+                self.current_record=record
+                self.set_find_result_record_index()
+                self.set_find_result_indexes(subpath_list)
+
+                self.find_results_close()
+            except:
+                #rekord nie zamyka
+                pass
+    def double_left_button_results_tree(self,event):
+        if self.results_tree.identify("region", event.x, event.y) != 'heading':
+            if item:=self.results_tree.identify('item',event.x,event.y):
+                try:
+                    record,subpath_list,index = self.found_item_to_data[item]
+
+                    self.locate_found_item(item)
+
+                    self.current_record=record
+                    self.set_find_result_record_index()
+                    self.set_find_result_indexes(subpath_list)
+
+                    self.find_results_close()
+                except:
+                    #rekord nie zamyka
+                    pass
+    def double_left_button(self,event):
+        if not self.block_processing_stack:
+            tree=event.widget
+            if tree.identify("region", event.x, event.y) != 'heading':
+                if item:=tree.identify('item',event.x,event.y):
+                    if self.tree.tag_has(self.RECORD,item) or self.tree.tag_has(self.RECORD_RAW,item):
+                        self.record_info()
+                    else:
+                        self.main.after_idle(self.show_customdata)
+        return "break"
+    @logwrapper
+    def show_customdata(self):
+        if not self.block_processing_stack:
+            item=self.tree.focus()
+            if item:
+                error_infos=[]
+                try:
+                    kind = self.tree.set(item,'kind')
+
+                    if kind in (self.GROUP,self.DIR,self.DIRLINK):
+                        return False
+
+                    if self.tree.tag_has(self.RECORD,item) or self.tree.tag_has(self.RECORD_RAW,item):
+                        #self.record_info()
+                        return False
+                    else:
+                        record_item,record_name,subpath_list = self.get_item_record(item)
+                        record = self.item_to_record[record_item]
+
+                        if item in self.item_to_data_index: #dla rekordu nie spelnione
+                            data_index=self.item_to_data_index[item]
+
+                            cd_index=record.fs_cd_nrs[data_index]
+
+                            if cd_index is not None:
+                                error_infos.append(f'{cd_index=},type:{type(cd_index)}')
+
+                                self.access_customdata(record)
+                                cd_field = record.customdata[cd_index]
+
+                                error_infos.append(' '.join(str(cd_field)))
+                                if cd_data := cd_field[2]:
+                                    rule_nr=cd_field[0]
+                                    returncode=cd_field[1]
+
+                                    expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc = record.header.cde_list[rule_nr]
+
+                                    file_path = normpath(sep.join([record.header.scan_path,sep.join(subpath_list)]))
+
+                                    cd_txt = str(cd_data)
+
+                                    command,command_info = get_command(executable,parameters,file_path,shell)
+
+                                    shell_info = (STR('No'),STR('Yes'))[shell]
+                                    timeout_info = f'\ntimeout:{timeout}' if timeout else ''
+                                    self.get_text_info_dialog().show(STR('Custom Data of') + f': {file_path}',cd_txt,uplabel_text=f"{command_info}\n\nshell:{shell_info}{timeout_info}\nreturncode:{returncode}\nsize:{bytes_to_str(asizeof(cd_txt))}")
+                                    self.store_text_dialog_fields(self.text_info_dialog)
+                                    return True
+
+                            self.info_dialog_on_main.show(STR('Information'),STR('No Custom data.'))
+                        else:
+                            self.info_dialog_on_main.show(STR('Information'),STR('Node without index!.'))
+
+                except Exception as e:
+                    self.info_dialog_on_main.show('Custom Data Info Error',str(e) + ('\n' + '\n'.join(error_infos)) if error_infos else '')
+
+        return False
+    def record_info(self):
+        if not self.block_processing_stack:
+            if self.current_record:
+                time_info = strftime('%Y/%m/%d %H:%M:%S',localtime_catched(self.current_record.header.creation_time))
+                self.get_text_info_dialog().show(STR('Record Info'),librer_core.record_info_alias_wrapper(self.current_record,self.current_record.txtinfo) )
+                self.store_text_dialog_fields(self.text_info_dialog)
+    def purify_items_cache(self):
+        self_item_to_data_index = self.item_to_data_index
+        self_tree_exists = self.tree.exists
+        for item in list(self_item_to_data_index):
+            if not self_tree_exists(item):
+                del self_item_to_data_index[item]
+    @block_and_log
+    def unload_record(self,record_param=None):
+        record=record_param if record_param else self.current_record
+
+        if record:
+            record_item = self.record_to_item[record]
+
+            self_tree = self.tree
+
+            self_tree.delete(*self_tree.get_children(record_item))
+
+            if record_item in self.item_to_data_index:
+                del self.item_to_data_index[record_item]
+                self.purify_items_cache()
+
+            record.unload_filestructure()
+            record.unload_customdata()
+
+            self_tree.insert(record_item,'end',text='dummy') #dummy_sub_item
+            self_tree.set(record_item,'opened','0')
+            self_tree.item(record_item, open=False)
+
+            self_tree.item(record_item, image=self.get_record_raw_icon(record),tags=self.RECORD_RAW)
+            self.sel_item = record_item
+
+            self.visible_items_update()
+
+            if not record_param:
+                self_tree.focus(record_item)
+                self.select_and_focus(record_item)
+    @block_and_log
+    def unload_all_recods(self):
+        for record in librer_core.records:
+            self.unload_record(record)
+    @logwrapper
+    def show_log(self):
+        self.system_wrapper(log)
+    @logwrapper
+    def show_logs_dir(self):
+        self.system_wrapper(LOG_DIR)
+def bind_app_globals(namespace):
+    """Refresh module globals after librer.py configures runtime paths."""
+    globals().update(namespace)
