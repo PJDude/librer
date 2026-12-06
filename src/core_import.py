@@ -128,7 +128,7 @@ class LibrerCoreImportMixin:
 
         self.build_imported_fs(new_record,imported_entries)
 
-        new_file_path = sep.join([self.db_dir,f'vvv.{int(time())}.{postfix}.dat'])
+        new_file_path = sep.join([self.db_dir,f'vvv.{int(time())}.{postfix}{safe_filename(volumename)}.dat'])
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level)
 
@@ -337,8 +337,8 @@ class LibrerCoreImportMixin:
         for import_file in import_filenames:
             if progress_callback:
                 progress_callback(import_index+1,import_total)
+            new_file_path=None
             try:
-                new_file_path = sep.join([self.db_dir,f'imp.{int(time())}.{import_index}.dat'])
                 with ZipFile(import_file, "r") as src_zip_file:
                     legacy_format=False
                     try:
@@ -349,6 +349,11 @@ class LibrerCoreImportMixin:
                         header_ser_compr = src_zip_file.read('header')
                         header=loads(ZstdDecompressor().decompress(header_ser_compr))
                         legacy_format=True
+
+                    new_file_path = sep.join([
+                        self.db_dir,
+                        f'imp.{int(time())}.{import_index}{safe_filename(header.label)}.dat'
+                    ])
 
                     if header.data_format_version not in (DATA_FORMAT_VERSION,DATA_FORMAT_VERSION_OLD):
                         raise ValueError(f'unsupported record format: {header.data_format_version}')
@@ -403,11 +408,12 @@ class LibrerCoreImportMixin:
                 self.log.error(message)
                 import_res.append(message)
 
-                try:
-                    self.log.info(f'removing (1):{new_file_path=}')
-                    send2trash_delete(new_file_path)
-                except Exception as ex_de:
-                    print(ex_de)
+                if new_file_path:
+                    try:
+                        self.log.info(f'removing (1):{new_file_path=}')
+                        send2trash_delete(new_file_path)
+                    except Exception as ex_de:
+                        print(ex_de)
 
             import_index+=1
 

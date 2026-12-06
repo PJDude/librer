@@ -112,7 +112,7 @@ class LibrerRecord:
         if file_path:
             self.file_name = basename(normpath(file_path))
         else:
-            self.file_name = f'{self.header.rid}.dat'
+            self.file_name = f'{self.header.rid}{safe_filename(self.header.label)}.dat'
             file_path = sep.join([self.db_dir,self.file_name])
 
         self.file_path = file_path

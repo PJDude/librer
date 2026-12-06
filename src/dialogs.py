@@ -410,6 +410,8 @@ class TextDialogInfo(GenericDialog):
         self.text.focus_set()
 
     def key_press(self,event):
+        #print('key_press dialogs')
+
         key=event.keysym
 
         if key not in ("F3",'Up','Down','Next','Prior','Home','End','Delete','BackSpace'):
