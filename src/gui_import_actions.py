@@ -25,10 +25,24 @@
 ####################################################################################
 
 """GuiImportActions methods extracted from librer.py."""
+from queue import Empty, Queue
+
 from librer import *
 from gui_decorators import block, block_and_log, key_press_guard, logwrapper, restore_status_line
 
 class GuiImportActionsMixin:
+    def show_older_format_notice(self, message):
+        dialog = self.get_info_dialog_on_main()
+        previous_label_style = {
+            option: dialog.label.cget(option)
+            for option in ('wraplength', 'justify', 'anchor')
+        }
+        dialog.label.configure(wraplength=640, justify='left', anchor='w')
+        try:
+            dialog.show(STR('Older record format'), message)
+        finally:
+            dialog.label.configure(**previous_label_style)
+
     @block
     def alias_name(self):
         item = self.sel_item
@@ -84,6 +98,13 @@ class GuiImportActionsMixin:
                 group = group_temp
 
         if self.current_record:
+            if not self.current_record.load_header_info():
+                self.info_dialog_on_main.show(
+                    STR('Repacking failed'),
+                    STR('Cannot load detailed record information.'),
+                )
+                return
+
             dialog = self.get_repack_dialog()
 
             record_label = self.current_record.header.label
@@ -632,17 +653,83 @@ class GuiImportActionsMixin:
 
         if import_filenames := askopenfilenames(initialdir=self.last_dir,parent = self.main,title=STR('Choose record files to import') + ' ' + postfix, defaultextension=".dat",filetypes=[(STR("Dat Files"),"*.dat"),(STR("All Files"),"*")]):
             self.last_dir = dirname(import_filenames[0])
-            def update_import_progress(current,total):
-                self.status(f'{STR("Importing records")}: {fnumber(current)}/{fnumber(total)}')
-
             compression_level = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
-            if import_res := librer_core.import_records(import_filenames,self.single_record_show,group,update_import_progress,compression_level=compression_level):
-                self.info_dialog_on_main.show(STR('Import failed'),import_res)
-            else:
-                #self.info_dialog_on_main.show('Import','Successful.')
-                self.find_clear()
+            progress_events = Queue()
+            import_result = {'error': None, 'aborted': False}
 
-                self.column_sort(self.tree)
+            def update_import_progress(current, total, record_name, stage):
+                progress_events.put(('progress', (current, total, record_name, stage)))
+
+            def queue_imported_record(record):
+                progress_events.put(('record', record))
+
+            def run_import():
+                try:
+                    import_result['error'] = librer_core.import_records(
+                        import_filenames,
+                        queue_imported_record,
+                        group,
+                        update_import_progress,
+                        compression_level=compression_level,
+                    )
+                except Exception as error:
+                    import_result['error'] = str(error)
+                    l_error('record import failed: %s', error)
+                    l_error(''.join(format_stack()))
+                finally:
+                    import_result['aborted'] = librer_core.abort_action
+
+            librer_core.abort_action = False
+            import_thread = Thread(target=run_import, daemon=True)
+            dialog = self.get_progress_dialog_on_main()
+
+            def request_import_abort():
+                self.status(STR('Abort pressed ...'))
+                librer_core.abort()
+
+            dialog.abort_button.configure(command=librer_core.abort, state='normal')
+            dialog.command_on_close = request_import_abort
+            for label_index in range(5):
+                dialog.update_lab_text(label_index, '')
+            dialog.show(STR('Importing records'))
+            self.status(STR('Importing records'))
+            import_thread.start()
+
+            wait_var = BooleanVar(value=False)
+            try:
+                while import_thread.is_alive() or not progress_events.empty():
+                    dialog.update_lab_image(2, self.get_hg_ico())
+                    try:
+                        event_type, event_data = progress_events.get_nowait()
+                    except Empty:
+                        self.main.after(40, lambda: wait_var.set(not wait_var.get()))
+                        self.main.wait_variable(wait_var)
+                        continue
+
+                    if event_type == 'progress':
+                        current, total, record_name, stage = event_data
+                        self.status(f'{STR("Importing records")}: {fnumber(current)}/{fnumber(total)} | {record_name} | {STR(stage)}')
+                        dialog.update_lab_text(0, f'{fnumber(current)}/{fnumber(total)}')
+                        dialog.update_lab_text(1, record_name)
+                        dialog.update_lab_text(3, STR(stage))
+                    else:
+                        self.single_record_show(event_data)
+            finally:
+                if import_thread.is_alive():
+                    librer_core.abort()
+                import_thread.join()
+                import_result['aborted'] = import_result['aborted'] or librer_core.abort_action
+                dialog.hide(True)
+                dialog.command_on_close = self.progress_dialog_abort
+                librer_core.abort_action = False
+
+            self.find_clear()
+            self.column_sort(self.tree)
+            if import_result['error']:
+                self.info_dialog_on_main.show(STR('Import failed'), import_result['error'])
+            elif import_result['aborted']:
+                self.status(STR('Aborted'))
+            else:
                 self.status(STR('Import completed successfully.'))
     @restore_status_line
     @block

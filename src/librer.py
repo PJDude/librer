@@ -132,6 +132,7 @@ CFG_LANG = 'lang'
 CFG_last_dir = 'last_dir'
 CFG_geometry = 'geometry'
 CFG_geometry_search = 'geometry_search'
+CFG_DIALOG_GEOMETRIES = 'dialog_geometries'
 CFG_SORTING = 'sorting'
 CFG_SORTING_RESULTS = 'sorting_results'
 CFG_KEY_SHOW_TOOLTIPS_INFO = 'show_tooltips_info'
@@ -141,6 +142,7 @@ CFG_KEY_include_hidden = 'include_hidden'
 CFG_KEY_check_duplicate_path = 'check_duplicate_path'
 CFG_KEY_column_time = 'column_time'
 CFG_KEY_column_size = 'column_size'
+CFG_KEY_column_free = 'column_free'
 CFG_KEY_select_found = 'select_found'
 CFG_KEY_after_action = 'after_search'
 CFG_KEY_expand_search_results = 'expand_search_results'
@@ -185,6 +187,7 @@ cfg_defaults={
     CFG_last_dir:'.',
     CFG_geometry:'',
     CFG_geometry_search:'',
+    CFG_DIALOG_GEOMETRIES:{},
     CFG_KEY_SHOW_TOOLTIPS_HELP:True,
     CFG_KEY_SHOW_TOOLTIPS_INFO:True,
     CFG_KEY_groups_collapse:True,
@@ -192,6 +195,7 @@ cfg_defaults={
     CFG_KEY_check_duplicate_path:True,
     CFG_KEY_column_time:True,
     CFG_KEY_column_size:True,
+    CFG_KEY_column_free:True,
     CFG_KEY_select_found:False,
     CFG_KEY_after_action:1,
     CFG_KEY_expand_search_results:False
@@ -324,114 +328,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
             gc_collect()
             gc_enable()
 
-    ################################################
-    def block_and_log(func):
-        def block_and_log_wrapp(self,*args,**kwargs):
-            self.processing_off(f'b&l_wrapp:{func.__name__}')
-            l_info("b&l '%s' start",func.__name__)
-
-            try:
-                res=func(self,*args,**kwargs)
-            except Exception as e:
-                self.status('block_and_log_wrapp func:%s error:%s args:%s kwargs:%s' % (func.__name__,e,args,kwargs) )
-                l_error('block_and_log_wrapp func:%s error:%s args:%s kwargs: %s',func.__name__,e,args,kwargs)
-                l_error(''.join(format_stack()))
-                self.info_dialog_on_main.show('INTERNAL ERROR block_and_log_wrapp',f'{func.__name__}\n' + str(e))
-                res=None
-
-            self.processing_on()
-
-            l_info("b&l '%s' end",func.__name__)
-            return res
-        return block_and_log_wrapp
-    ################################################
-    def block(func):
-        def block_wrapp(self,*args,**kwargs):
-            self.processing_off(f'block_wrapp:{func.__name__}')
-
-            try:
-                res=func(self,*args,**kwargs)
-            except Exception as e:
-                self.status('block_wrapp func:%s error:%s args:%s kwargs:%s' % (func.__name__,e,args,kwargs) )
-                l_error('block_wrapp func:%s error:%s args:%s kwargs: %s',func.__name__,e,args,kwargs)
-                l_error(''.join(format_stack()))
-                self.info_dialog_on_main.show('INTERNAL ERROR block_wrapp',f'{func.__name__}\n' + str(e))
-                res=None
-
-            self.processing_on()
-
-            return res
-        return block_wrapp
-
     key_press_processing=False
-
-    def key_press_guard(func):
-        def key_press_guard_wrapp(self,*args,**kwargs):
-            if not self.key_press_processing:
-                self.key_press_processing=True
-                try:
-                    res = func(self,*args,**kwargs)
-                except Exception as e:
-                    print(e)
-                    res="break"
-
-                self.key_press_processing=False
-                return res
-            else:
-                return "break"
-
-        return key_press_guard_wrapp
-
-    ################################################
-
-    def catched(func):
-        def catched_wrapp(self,*args,**kwargs):
-            try:
-                res=func(self,*args,**kwargs)
-            except Exception as e:
-                self.status('catched_wrapp func:%s error:%s args:%s kwargs:%s' % (func.__name__,e,args,kwargs) )
-                l_error('catched_wrapp func:%s error:%s args:%s kwargs: %s',func.__name__,e,args,kwargs)
-                l_error(''.join(format_stack()))
-                self.info_dialog_on_main.show('INTERNAL ERROR catched_wrapp','%s %s' % (func.__name__,str(e)) )
-                res=None
-            return res
-        return catched_wrapp
-
-    def logwrapper(func):
-        def logwrapper_wrapp(self,*args,**kwargs):
-            l_info("logwrapper '%s' start",func.__name__)
-            start = time()
-            try:
-                res=func(self,*args,**kwargs)
-                l_info(f"{res=}")
-            except Exception as e:
-                self.status('logwrapper_wrapp func:%s error:%s args:%s kwargs:%s' % (func.__name__,e,args,kwargs) )
-                l_error('logwrapper_wrapp func:%s error:%s args:%s kwargs: %s',func.__name__,e,args,kwargs)
-                l_error(''.join(format_stack()))
-                self.info_dialog_on_main.show('INTERNAL ERROR logwrapper_wrapp','%s %s' % (func.__name__,str(e)) )
-                res=None
-
-            l_info("logwrapper '%s' end. BENCHMARK TIME:%s",func.__name__,time()-start)
-            return res
-        return logwrapper_wrapp
-
-    def restore_status_line(func):
-        def restore_status_line_wrapp(self,*args,**kwargs):
-
-            prev=self.status_curr_text
-            try:
-                res=func(self,*args,**kwargs)
-            except Exception as e:
-                self.status('restore_status_line_wrapp:%s:%s args:%s kwargs:%s' % (func.__name__,e,args,kwargs) )
-                l_error('restore_status_line_wrapp:%s:%s args:%s kwargs:%s',func.__name__,e,args,kwargs)
-                l_error(''.join(format_stack()))
-                self.info_dialog_on_main.show('INTERNAL ERROR restore_status_line_wrapp',str(e))
-                res=None
-            else:
-                self.status(prev)
-
-            return res
-        return restore_status_line_wrapp
 
     def select_all(self,event):
         event.widget.select_range(0, 'end')
@@ -468,6 +365,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         else:
             self_main = self.main = Tk()
 
+        self.main.dialog_geometry_config=self.cfg
         self.main_config = self.main.config
 
         self_main.title(f'Librer {VER_TIMESTAMP}')
@@ -749,14 +647,8 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self.status_info.bind("<ButtonPress-1>", lambda event : self.clip_copy_full_path_with_file() )
         self.widget_tooltip(self.status_info,STR('Click to copy full path'))
 
-        self.status_find = Label(status_frame,image=self.ico_find,relief='flat',state='disabled',borderwidth=1,bg=self.bg_color,width=18)
-        self.status_find.pack(fill='x',expand=0,side='right')
-
-        self.status_find.bind("<ButtonPress-1>", lambda event : self.finder_wrapper_show() )
-        self.status_find_tooltip = lambda message : self.widget_tooltip(self.status_find,message,False)
-
-        self.status_find_tooltip_default = STR('No search results\nClick to open find dialog.')
-        self.status_find_tooltip(self.status_find_tooltip_default)
+        self.find_toolbar_tooltip = lambda message : self.widget_tooltip(self.toolbar_buttons['find'],message,False)
+        self.find_toolbar_tooltip_default = STR('No search results\nClick to open find dialog.')
 
         ##############################################################################
         tree = self.tree = Treeview(self_main,takefocus=True,show=('tree','headings') )
@@ -771,22 +663,29 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_org_label['#0']=STR('Name')
         self_org_label['size_h']=STR('Size')
         self_org_label['ctime_h']=STR('Time')
+        self_org_label['free_h']=STR('Free space')
 
-        tree["columns"]=('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
-        tree["displaycolumns"]=('size_h','ctime_h')
-        self.real_display_columns=('#0','size_h','ctime_h')
+        tree["columns"]=('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
+        tree["displaycolumns"]=tuple(
+            column
+            for column,key in (('size_h',CFG_KEY_column_size),('ctime_h',CFG_KEY_column_time),('free_h',CFG_KEY_column_free))
+            if self.cfg.get(key)
+        )
+        self.real_display_columns=('#0',)+tuple(tree['displaycolumns'])
 
         tree_column = tree.column
 
         tree_column('#0', width=120, minwidth=100, stretch='yes')
         tree_column('size_h', width=80, minwidth=80, stretch='no',anchor='e')
         tree_column('ctime_h', width=150, minwidth=100, stretch='no',anchor='e')
+        tree_column('free_h', width=100, minwidth=90, stretch='no',anchor='e')
 
         tree_heading = tree.heading
         #tree_heading('#0',text='Name \u25B2',anchor='w')
         tree_heading('#0',text=STR('Name'),anchor='w')
         tree_heading('size_h',anchor='n',text=self_org_label['size_h'])
         tree_heading('ctime_h',anchor='n',text=self_org_label['ctime_h'])
+        tree_heading('free_h',anchor='n',text=self_org_label['free_h'])
 
         tree_yview = tree.yview
         self.tree_scrollbar = Scrollbar(self_main, orient='vertical', command=tree_yview,takefocus=False)
@@ -815,8 +714,10 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         #######################################################################
 
         self.info_dialog_on_main = LabelDialog(self_main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+        self.info_dialog_on_main.geometry_key='info_main'
 
         self.progress_dialog_on_load = ProgressDialog(self_main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+        self.progress_dialog_on_load.geometry_key='progress_load'
         self.progress_dialog_on_load.command_on_close = self.progress_dialog_load_abort
 
         self.widget_tooltip(self.progress_dialog_on_load.abort_button,'',False)
@@ -857,13 +758,9 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
             if not self.block_processing_stack:
 
                 self_help_cascade_add_command = self.help_cascade.add_command
-                self_help_cascade_add_separator = self.help_cascade.add_separator
 
                 self_help_cascade_add_command(label = STR('About'),command=lambda : self.get_about_dialog().show(),accelerator="F1", image = self_ico['about'],compound='left')
                 self_help_cascade_add_command(label = STR('License'),command=lambda : self.get_license_dialog().show(), image = self.ico_license,compound='left')
-                self_help_cascade_add_separator()
-                self_help_cascade_add_command(label = STR('Open current Log'),command=self.show_log, image = self_ico['log'],compound='left')
-                self_help_cascade_add_command(label = STR('Open logs directory'),command=self.show_logs_dir, image = self_ico['logs'],compound='left')
 
         self.help_button=TkMenubutton(menubar,text=STR("Help"),width=6,bg=self.bg_color,activebackground=self.bg_color,fg='black',activeforeground='black',relief='flat',bd=0,padx=5,pady=2,takefocus=False)
         self.help_button.pack(side='left')
@@ -886,11 +783,13 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         add_toolbar_button('assign_group',self.ico_group_assign,'Assign record to group ...',self.assign_to_group)
         Separator(menubar,orient='vertical').pack(side='left',fill='y',padx=4,pady=3)
         add_toolbar_button('find',self.ico_find,'Find ...',self.finder_wrapper_show)
+        self.find_toolbar_tooltip(self.find_toolbar_tooltip_default)
         add_toolbar_button('export',self.ico_record_export,'Export record ...',self.record_export)
         add_toolbar_button('info',self.ico_info,'Record Info ...',self.record_info)
         add_toolbar_button('delete',self.ico_record_delete,'Delete record ...',self.delete_action)
 
-        # Pack from right to left so the visual order is About, License.
+        # Pack from right to left so the visual order is About, License, Settings.
+        add_toolbar_button('settings',self_ico['settings'],'Settings ...',self.settings_show,side='right')
         add_toolbar_button('license',self.ico_license,'License',lambda: self.get_license_dialog().show(),side='right')
         add_toolbar_button('about',self_ico['about'],'About',lambda: self.get_about_dialog().show(),side='right')
         self.toolbar_refresh()
@@ -903,10 +802,11 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_REAL_SORT_COLUMN['#0'] = 'data'
         self_REAL_SORT_COLUMN['size_h'] = 'size'
         self_REAL_SORT_COLUMN['ctime_h'] = 'ctime'
+        self_REAL_SORT_COLUMN['free_h'] = 'free'
 
         self_REAL_SORT_COLUMN_INDEX = self.REAL_SORT_COLUMN_INDEX = self.REAL_SORT_COLUMN_INDEX={}
 
-        for disply_column in self.real_display_columns:
+        for disply_column in ('#0','size_h','ctime_h','free_h'):
             self_REAL_SORT_COLUMN_INDEX[disply_column] = tree["columns"].index(self_REAL_SORT_COLUMN[disply_column])
 
         self_REAL_SORT_COLUMN_IS_NUMERIC = self.REAL_SORT_COLUMN_IS_NUMERIC = self.REAL_SORT_COLUMN_IS_NUMERIC={}
@@ -914,6 +814,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_REAL_SORT_COLUMN_IS_NUMERIC['#0'] = False
         self_REAL_SORT_COLUMN_IS_NUMERIC['size_h'] = True
         self_REAL_SORT_COLUMN_IS_NUMERIC['ctime_h'] = True
+        self_REAL_SORT_COLUMN_IS_NUMERIC['free_h'] = True
 
         try:
             self.column_sort_last_params = self.cfg_get(CFG_SORTING)
@@ -1083,8 +984,20 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
                 self.info_dialog_on_main.show(STR('Records loading aborted','Restart Librer to gain full access to the recordset.'))
 
         if load_errors:
-            self.get_text_info_dialog().show(STR('Loading errors'),'\n\n'.join(load_errors) )
-            self.store_text_dialog_fields(self.text_info_dialog)
+            import_required_errors=[error for error in load_errors if 'must be imported before loading from repository' in error]
+            other_load_errors=[error for error in load_errors if error not in import_required_errors]
+            if import_required_errors:
+                error_paths = [Path(error.split(': ', 1)[-1]).name for error in import_required_errors]
+                max_listed_records = 12
+                listed_records = error_paths[:max_listed_records]
+                message = STR('Older record format repository warning')
+                message += '\n\n' + '\n'.join(f'• {record_name}' for record_name in listed_records)
+                if len(error_paths) > max_listed_records:
+                    message += '\n' + STR('Additional older records omitted').format(count=len(error_paths) - max_listed_records)
+                self.show_older_format_notice(message)
+            if other_load_errors:
+                self.get_text_info_dialog().show(STR('Loading errors'),'\n\n'.join(other_load_errors) )
+                self.store_text_dialog_fields(self.text_info_dialog)
 
         self.menu_enable()
         self.menubar_config(cursor='')
@@ -1201,11 +1114,6 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     path_is_dropped=False
 
 
-
-
-
-
-
     type_info_or_help={}
 
 
@@ -1213,23 +1121,13 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     action_abort=False
 
 
-
-
-
-
-
-
     text_info_dialog_created = False
+    text_custom_data_dialog_created = False
 
     simple_question_dialog_created = False
 
 
-
-
-
-
     scan_dialog_created = False
-
 
 
     progress_dialog_on_scan_created = False
@@ -1253,9 +1151,6 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     progress_dialog_on_find_created = False
 
 
-
-
-
     repack_dialog_created = False
 
 
@@ -1271,26 +1166,9 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     settings_dialog_created = False
 
 
-
-
-
-
-
-
-
-
-
-
-
-
     find_dialog_created = False
 
     search_results_dialog_created = False
-
-
-    search_results_shown=False
-
-
 
 
     about_dialog_created = False
@@ -1298,37 +1176,15 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     license_dialog_created = False
 
 
-
-
-
-
-
-
-
-
-
     #@restore_status_line
-
-
 
 
     tooltip_show_after_tree=''
     tooltip_show_after_widget=''
 
 
-
-
-
-
-
-
-
-
-
-
     status_curr_text='-'
     status_curr_image='-'
-
 
 
     status=GuiNavigationMixin.status_main_win if windows else GuiNavigationMixin.status_main
@@ -1341,7 +1197,6 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         #self.menubar.update()
 
 
-
         #self.main.destroy()
 
     any_valid_find_results=False
@@ -1349,20 +1204,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     find_params_changed=True
 
 
-
-
-
     found_item_to_data={}
-
-
-
-
-
-
-
-
-
-
 
 
     all_records_find_results_sum=0
@@ -1370,7 +1212,6 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     find_results_info=''
 
     #@restore_status_line
-
 
 
     KEY_DIRECTION={}
@@ -1382,7 +1223,6 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     KEY_DIRECTION['End']=-1
 
 
-
     current_record = None
     current_group = None
     current_subpath_list = None
@@ -1390,11 +1230,6 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     visible_items=()
     visible_items_max_index=0
     visible_items_uptodate=False
-
-
-
-
-
 
 
     rows_all=0
@@ -1405,25 +1240,15 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     see_direction=0
 
 
-
-
             #self.tree_on_select()
 
 #################################################
 
 
-
     sel_item = None
 
 
-
-
-
-
     last_assign_to_group_group = None
-
-
-
 
 
     #@logwrapper
@@ -1434,37 +1259,16 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         #self.visible_items_uptodate=False
 
 
-
     scanning_in_progress=False
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     find_result_record_index = 0
+    find_result_navigation_current = None
+    find_result_navigation_order = None
+    find_result_navigation_sort = None
 
 
         #self.tree.update()
-
-
-
-
-
-
 
 
     new_created_record=None
@@ -1476,22 +1280,6 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     folder_items=set()
     folder_items_clear=folder_items.clear
     folder_items_add=folder_items.add
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 if __name__ == "__main__":
@@ -1584,7 +1372,6 @@ if __name__ == "__main__":
         except Exception as exception_1:
             l_error(exception_1)
             distro_info = 'Error. No distro.info.txt file.'
-
 
 
         package_versions = [

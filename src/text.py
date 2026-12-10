@@ -813,6 +813,34 @@ class LANGUAGES:
             'it': 'Importazione dei record',
             'fr': 'Importation des enregistrements',
         },
+        'Checking record format': {
+            'en': 'Checking format', 'pl': 'Sprawdzanie formatu', 'es': 'Comprobando el formato',
+            'ru': 'Проверка формата', 'de': 'Format wird geprüft', 'it': 'Controllo del formato', 'fr': 'Vérification du format'
+        },
+        'Copying current-format record': {
+            'en': 'Copying current-format record', 'pl': 'Kopiowanie rekordu w obecnym formacie', 'es': 'Copiando registro en formato actual',
+            'ru': 'Копирование записи в текущем формате', 'de': 'Datensatz im aktuellen Format wird kopiert', 'it': 'Copia del record nel formato attuale', 'fr': 'Copie de l’enregistrement au format actuel'
+        },
+        'Loading record for conversion': {
+            'en': 'Loading record for conversion', 'pl': 'Wczytywanie rekordu do konwersji', 'es': 'Cargando registro para convertir',
+            'ru': 'Загрузка записи для преобразования', 'de': 'Datensatz zur Umwandlung wird geladen', 'it': 'Caricamento del record da convertire', 'fr': 'Chargement de l’enregistrement à convertir'
+        },
+        'Decompressing filesystem': {
+            'en': 'Decompressing filesystem', 'pl': 'Rozpakowywanie danych systemu plików', 'es': 'Descomprimiendo el sistema de archivos',
+            'ru': 'Распаковка файловой системы', 'de': 'Dateisystem wird entpackt', 'it': 'Decompressione del file system', 'fr': 'Décompression du système de fichiers'
+        },
+        'Decompressing custom data': {
+            'en': 'Decompressing custom data', 'pl': 'Rozpakowywanie danych niestandardowych', 'es': 'Descomprimiendo datos personalizados',
+            'ru': 'Распаковка пользовательских данных', 'de': 'Benutzerdaten werden entpackt', 'it': 'Decompressione dei dati personalizzati', 'fr': 'Décompression des données personnalisées'
+        },
+        'Compressing converted record': {
+            'en': 'Compressing converted record', 'pl': 'Kompresowanie przekonwertowanego rekordu', 'es': 'Comprimiendo el registro convertido',
+            'ru': 'Сжатие преобразованной записи', 'de': 'Umgewandelter Datensatz wird komprimiert', 'it': 'Compressione del record convertito', 'fr': 'Compression de l’enregistrement converti'
+        },
+        'Adding record to repository': {
+            'en': 'Adding record to repository', 'pl': 'Dodawanie rekordu do repozytorium', 'es': 'Añadiendo registro al repositorio',
+            'ru': 'Добавление записи в хранилище', 'de': 'Datensatz wird zum Repository hinzugefügt', 'it': 'Aggiunta del record al repository', 'fr': 'Ajout de l’enregistrement au dépôt'
+        },
         'Import completed successfully.': {
             'pl': "Import zakończony pomyślnie.",
             'es': "Importación completada con éxito.",
@@ -892,6 +920,33 @@ class LANGUAGES:
             'de': "Ladefehler:",
             'it': "Errori di caricamento:",
             'fr': "Erreurs de chargement :",
+        },
+        'Older record format': {
+            'en': 'Older record formats',
+            'pl': 'Starsze formaty rekordów',
+            'es': 'Formatos de registro antiguos',
+            'ru': 'Старые форматы записей',
+            'de': 'Ältere Datensatzformate',
+            'it': 'Formati record precedenti',
+            'fr': 'Anciens formats d’enregistrement',
+        },
+        'Older record format repository warning': {
+            'en': 'Records in older formats are skipped while the repository loads. This notice appears every time one is found. The best way to add them to the repository is to import them and migrate them to the current format.\n\nImport compression follows the level in Settings. A high level is recommended to reduce record size; higher levels can take longer.',
+            'pl': 'Rekordy w starszych formatach są pomijane podczas wczytywania repozytorium. Ten komunikat pojawia się za każdym razem, gdy zostanie znaleziony taki rekord. Najlepiej dodać je do repozytorium przez import i migrację do obecnego formatu.\n\nImport używa poziomu kompresji z Ustawień. Zalecany jest wysoki poziom, aby zmniejszyć rozmiar rekordów; kompresja może potrwać dłużej.',
+            'es': 'Los registros en formatos antiguos se omiten al cargar el repositorio. Este aviso aparece cada vez que se encuentra uno. La mejor forma de añadirlos al repositorio es importarlos y migrarlos al formato actual.\n\nLa compresión de importación usa el nivel configurado en Ajustes. Se recomienda un nivel alto para reducir el tamaño; puede tardar más.',
+            'ru': 'Записи в старых форматах пропускаются при загрузке хранилища. Это сообщение появляется каждый раз, когда обнаруживается такая запись. Лучше всего добавить их в хранилище, импортировав и перенесев в текущий формат.\n\nПри импорте используется уровень сжатия из настроек. Для уменьшения размера записей рекомендуется высокий уровень; он может работать дольше.',
+            'de': 'Datensätze in älteren Formaten werden beim Laden des Repositorys übersprungen. Dieser Hinweis erscheint jedes Mal, wenn ein solcher Datensatz gefunden wird. Am besten fügen Sie sie durch Import und Migration in das aktuelle Format zum Repository hinzu.\n\nBeim Import gilt die in den Einstellungen festgelegte Komprimierungsstufe. Eine hohe Stufe wird empfohlen, um Datensätze zu verkleinern; sie kann länger dauern.',
+            'it': 'I record nei formati precedenti vengono ignorati durante il caricamento del repository. Questo avviso appare ogni volta che ne viene trovato uno. Il modo migliore per aggiungerli al repository è importarli e migrarli al formato attuale.\n\nL’importazione usa il livello di compressione configurato nelle Impostazioni. È consigliato un livello alto per ridurre le dimensioni, anche se può richiedere più tempo.',
+            'fr': 'Les enregistrements dans un ancien format sont ignorés lors du chargement du dépôt. Cet avis s’affiche chaque fois qu’un tel enregistrement est détecté. Le mieux est de les ajouter au dépôt en les important et en les migrant vers le format actuel.\n\nL’importation utilise le niveau de compression défini dans les paramètres. Un niveau élevé est recommandé pour réduire la taille des enregistrements, au prix d’un traitement plus long.',
+        },
+        'Additional older records omitted': {
+            'en': '…and {count} more.',
+            'pl': '…i jeszcze {count}.',
+            'es': '…y {count} más.',
+            'ru': '…и ещё: {count}.',
+            'de': '…und {count} weitere.',
+            'it': '…e altri {count}.',
+            'fr': '…et {count} autres.',
         },
         'Loading records': {
             'pl': "Ładowanie rekordów:",
@@ -1094,22 +1149,6 @@ class LANGUAGES:
             'de': 'Wählen Sie die ausführbare Datei, die als Benutzerdaten-Extraktor dient...',
             'it': 'Scegli il file eseguibile da utilizzare come estrattore di Dati Utente...',
             'fr': 'Choisissez le fichier exécutable pour servir d\'extracteur de Données Utilisateur...',
-        },
-        'Open current Log': {
-            'pl': 'Otwórz log',
-            'es': 'Abrir registro actual',
-            'ru': 'Открыть текущий журнал',
-            'de': 'Aktuelles Protokoll öffnen',
-            'it': 'Apri il registro corrente',
-            'fr': 'Ouvrir le journal actuel',
-        },
-        'Open logs directory': {
-            'pl': 'Otwórz katalog z logami',
-            'es': 'Abrir directorio de registros',
-            'ru': 'Открыть каталог журналов',
-            'de': 'Protokollverzeichnis öffnen',
-            'it': 'Apri la directory dei log',
-            'fr': 'Ouvrir le répertoire des journaux',
         },
         'Opening dialog ...': {
             'pl': 'Otwieranie dialogu ...',
@@ -2104,6 +2143,18 @@ class LANGUAGES:
             'it': 'Dimensione del file',
             'fr': 'Taille du fichier'
         },
+        'Record file': {
+            'pl': 'Plik rekordu', 'es': 'Archivo del registro', 'ru': 'Файл записи',
+            'de': 'Datensatzdatei', 'it': 'File del record', 'fr': 'Fichier de l’enregistrement'
+        },
+        'Compression level': {
+            'pl': 'Poziom kompresji', 'es': 'Nivel de compresión', 'ru': 'Уровень сжатия',
+            'de': 'Komprimierungsstufe', 'it': 'Livello di compressione', 'fr': 'Niveau de compression'
+        },
+        'CDE threads': {
+            'pl': 'Wątki CDE', 'es': 'Hilos CDE', 'ru': 'Потоки CDE',
+            'de': 'CDE-Threads', 'it': 'Thread CDE', 'fr': 'Threads CDE'
+        },
         'Files with aborted CD extraction': {
             'pl': 'Pliki z błędem podczas ekstrakcji Danych Użytkownika',
             'es': 'Archivos con extracción de Datos de Usuario abortada',
@@ -2679,6 +2730,181 @@ class LANGUAGES:
             'de': 'Suche abgebrochen.',
             'it': 'Ricerca interrotta.',
             'fr': 'Recherche interrompue.'
+        },
+        'Scan time': {
+            'pl': 'Czas skanowania', 'es': 'Tiempo de escaneo', 'ru': 'Время сканирования',
+            'de': 'Scanzeit', 'it': 'Tempo di scansione', 'fr': 'Temps d’analyse'
+        },
+        'CDE time': {
+            'pl': 'Czas CDE', 'es': 'Tiempo CDE', 'ru': 'Время CDE',
+            'de': 'CDE-Zeit', 'it': 'Tempo CDE', 'fr': 'Temps CDE'
+        },
+        'Creation host': {
+            'pl': 'Host utworzenia', 'es': 'Host de creación', 'ru': 'Хост создания',
+            'de': 'Erstellungsrechner', 'it': 'Host di creazione', 'fr': 'Hôte de création'
+        },
+        'Creation time': {
+            'pl': 'Czas utworzenia', 'es': 'Hora de creación', 'ru': 'Время создания',
+            'de': 'Erstellungszeit', 'it': 'Ora di creazione', 'fr': 'Heure de création'
+        },
+        'Scanned path': {
+            'pl': 'Skanowana ścieżka', 'es': 'Ruta escaneada', 'ru': 'Путь сканирования',
+            'de': 'Scanpfad', 'it': 'Percorso scansionato', 'fr': 'Chemin analysé'
+        },
+        'Scanned space': {
+            'pl': 'Zajętość skanowana', 'es': 'Espacio escaneado', 'ru': 'Объём сканирования',
+            'de': 'Erfasster Speicherplatz', 'it': 'Spazio scansionato', 'fr': 'Espace analysé'
+        },
+        'Scanned files': {
+            'pl': 'Zeskanowane pliki', 'es': 'Archivos escaneados', 'ru': 'Просканированные файлы',
+            'de': 'Gescannte Dateien', 'it': 'File scansionati', 'fr': 'Fichiers analysés'
+        },
+        'Scanned folders': {
+            'pl': 'Zeskanowane foldery', 'es': 'Carpetas escaneadas', 'ru': 'Просканированные папки',
+            'de': 'Gescannte Ordner', 'it': 'Cartelle scansionate', 'fr': 'Dossiers analysés'
+        },
+        'Version': {
+            'pl': 'Wersja', 'es': 'Versión', 'ru': 'Версия',
+            'de': 'Version', 'it': 'Versione', 'fr': 'Version'
+        },
+        'Free space': {
+            'pl': 'Wolne miejsce', 'es': 'Espacio libre', 'ru': 'Свободное место',
+            'de': 'Freier Speicherplatz', 'it': 'Spazio libero', 'fr': 'Espace libre'
+        },
+        'Filesystem items': {
+            'pl': 'Elementy systemu plików', 'es': 'Elementos del sistema de archivos',
+            'ru': 'Элементы файловой системы', 'de': 'Dateisystemelemente',
+            'it': 'Elementi del file system', 'fr': 'Éléments du système de fichiers'
+        },
+        'Unique file names': {
+            'pl': 'Unikalne nazwy plików', 'es': 'Nombres de archivo únicos',
+            'ru': 'Уникальные имена файлов', 'de': 'Eindeutige Dateinamen',
+            'it': 'Nomi file univoci', 'fr': 'Noms de fichier uniques'
+        },
+        'Custom data': {
+            'pl': 'Dane niestandardowe', 'es': 'Datos personalizados',
+            'ru': 'Пользовательские данные', 'de': 'Benutzerdaten',
+            'it': 'Dati personalizzati', 'fr': 'Données personnalisées'
+        },
+        'Items': {
+            'pl': 'elementów', 'es': 'elementos', 'ru': 'элементов',
+            'de': 'Elemente', 'it': 'elementi', 'fr': 'éléments'
+        },
+        'References': {
+            'pl': 'odwołań', 'es': 'referencias', 'ru': 'ссылок',
+            'de': 'Verweise', 'it': 'riferimenti', 'fr': 'références'
+        },
+        'CDE errors': {
+            'pl': 'Błędy CDE', 'es': 'Errores CDE', 'ru': 'Ошибки CDE',
+            'de': 'CDE-Fehler', 'it': 'Errori CDE', 'fr': 'Erreurs CDE'
+        },
+        'Internals': {
+            'pl': 'Wewnętrzne', 'es': 'Internos', 'ru': 'Внутреннее',
+            'de': 'Intern', 'it': 'Interni', 'fr': 'Internes'
+        },
+        'Compressed': {
+            'pl': 'Skompresowane', 'es': 'Comprimido', 'ru': 'Сжато',
+            'de': 'Komprimiert', 'it': 'Compresso', 'fr': 'Compressé'
+        },
+        'Serialized': {
+            'pl': 'Serializowane', 'es': 'Serializado', 'ru': 'Сериализовано',
+            'de': 'Serialisiert', 'it': 'Serializzato', 'fr': 'Sérialisé'
+        },
+        'Original': {
+            'pl': 'Oryginalne', 'es': 'Original', 'ru': 'Исходное',
+            'de': 'Original', 'it': 'Originale', 'fr': 'Original'
+        },
+        'Compression time': {
+            'pl': 'Czas kompresji', 'es': 'Tiempo de compresión', 'ru': 'Время сжатия',
+            'de': 'Komprimierungszeit', 'it': 'Tempo di compressione', 'fr': 'Temps de compression'
+        },
+        'Header': {
+            'pl': 'Nagłówek', 'es': 'Encabezado', 'ru': 'Заголовок',
+            'de': 'Kopfzeile', 'it': 'Intestazione', 'fr': 'En-tête'
+        },
+        'Header Info': {
+            'pl': 'Dane nagłówka', 'es': 'Info encabezado', 'ru': 'Данные заголовка',
+            'de': 'Kopfdaten', 'it': 'Info intest.', 'fr': 'Info en-tête'
+        },
+        'Filestructure': {
+            'pl': 'Struktura', 'es': 'Estructura', 'ru': 'Структура',
+            'de': 'Struktur', 'it': 'Struttura', 'fr': 'Structure'
+        },
+        'File Names': {
+            'pl': 'Nazwy plików', 'es': 'Nombres de archivo', 'ru': 'Имена файлов',
+            'de': 'Dateinamen', 'it': 'Nomi file', 'fr': 'Noms de fichier'
+        },
+        'CDE Rules': {
+            'pl': 'Reguły CDE', 'es': 'Reglas CDE', 'ru': 'Правила CDE',
+            'de': 'CDE-Regeln', 'it': 'Regole CDE', 'fr': 'Règles CDE'
+        },
+        'Rule': {
+            'pl': 'Reguła', 'es': 'Regla', 'ru': 'Правило',
+            'de': 'Regel', 'it': 'Regola', 'fr': 'Règle'
+        },
+        'Size': {
+            'pl': 'Rozmiar', 'es': 'Tamaño', 'ru': 'Размер',
+            'de': 'Größe', 'it': 'Dimensione', 'fr': 'Taille'
+        },
+        'Unique items': {
+            'pl': 'Unikalne elementy', 'es': 'Elementos únicos', 'ru': 'Уникальные элементы',
+            'de': 'Eindeutige Elemente', 'it': 'Elementi univoci', 'fr': 'Éléments uniques'
+        },
+        'Extraction time': {
+            'pl': 'Czas ekstrakcji', 'es': 'Tiempo de extracción', 'ru': 'Время извлечения',
+            'de': 'Extraktionszeit', 'it': 'Tempo di estrazione', 'fr': 'Temps d’extraction'
+        },
+        'Errors': {
+            'pl': 'Błędy', 'es': 'Errores', 'ru': 'Ошибки',
+            'de': 'Fehler', 'it': 'Errori', 'fr': 'Erreurs'
+        },
+        'Custom Data Extractors and rules': {
+            'pl': 'Ekstraktory danych i reguły', 'es': 'Extractores de datos y reglas',
+            'ru': 'Экстракторы данных и правила', 'de': 'Datenextraktoren und Regeln',
+            'it': 'Estrattori dati e regole', 'fr': 'Extracteurs de données et règles'
+        },
+        'Minimum size': {
+            'pl': 'Min. rozmiar', 'es': 'Tamaño mínimo', 'ru': 'Мин. размер',
+            'de': 'Mindestgröße', 'it': 'Dimensione min.', 'fr': 'Taille min.'
+        },
+        'Maximum size': {
+            'pl': 'Maks. rozmiar', 'es': 'Tamaño máximo', 'ru': 'Макс. размер',
+            'de': 'Maximalgröße', 'it': 'Dimensione max.', 'fr': 'Taille max.'
+        },
+        'Command': {
+            'pl': 'Polecenie', 'es': 'Comando', 'ru': 'Команда',
+            'de': 'Befehl', 'it': 'Comando', 'fr': 'Commande'
+        },
+        'Timeout': {
+            'pl': 'Limit czasu', 'es': 'Tiempo límite', 'ru': 'Тайм-аут',
+            'de': 'Zeitlimit', 'it': 'Timeout', 'fr': 'Délai max.'
+        },
+        'File extensions': {
+            'pl': 'Rozszerzenia plików', 'es': 'Extensiones de archivo',
+            'ru': 'Расширения файлов', 'de': 'Dateierweiterungen',
+            'it': 'Estensioni file', 'fr': 'Extensions de fichier'
+        },
+        'Shell': {
+            'pl': 'powłoka', 'es': 'shell', 'ru': 'оболочка',
+            'de': 'Shell', 'it': 'shell', 'fr': 'shell'
+        },
+        'names': {
+            'pl': 'Nazwy', 'es': 'Nombres', 'ru': 'Имена', 'de': 'Namen', 'it': 'Nomi', 'fr': 'Noms'
+        },
+        'codes': {
+            'pl': 'Typy', 'es': 'Tipos', 'ru': 'Типы', 'de': 'Typen', 'it': 'Tipi', 'fr': 'Types'
+        },
+        'sizes': {
+            'pl': 'Rozmiary', 'es': 'Tamaños', 'ru': 'Размеры', 'de': 'Größen', 'it': 'Dimensioni', 'fr': 'Tailles'
+        },
+        'mtimes': {
+            'pl': 'Czasy', 'es': 'Fechas', 'ru': 'Время', 'de': 'Zeiten', 'it': 'Orari', 'fr': 'Dates'
+        },
+        'cd_indexes': {
+            'pl': 'Indeksy CD', 'es': 'Índices CD', 'ru': 'Индексы CD', 'de': 'CD-Indizes', 'it': 'Indici CD', 'fr': 'Index CD'
+        },
+        'parents': {
+            'pl': 'Rodzice', 'es': 'Padres', 'ru': 'Родители', 'de': 'Eltern', 'it': 'Genitori', 'fr': 'Parents'
         }
     }
 
@@ -2696,4 +2922,3 @@ class LANGUAGES:
                 return self.STR_DICT[str_par]["en"]
             except:
                 return str_par
-

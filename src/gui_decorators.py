@@ -130,4 +130,3 @@ def restore_status_line(func):
 
         return res
     return restore_status_line_wrapp
-

@@ -65,12 +65,10 @@ class LibrerCoreImportDataMixin:
                 children_by_parent[parent].append(index)
 
         codes=[LUT_encode[(True,False,False,False,False,bool(children_by_parent.get(0)),False,False,False,False)]]
-        references_cd=0
         for index in range(1,len(names)):
             is_dir,is_file,is_symlink,is_bind,cd_index,cd_ok=metadata[index]
             has_files=bool(children_by_parent.get(index))
             has_cd=cd_index is not None
-            references_cd+=int(has_cd)
             codes.append(LUT_encode[(is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,False,False,False)])
         for siblings in children_by_parent.values():
             siblings.sort(key=lambda index:(codes[index],sizes[index],times[index]))
@@ -89,11 +87,9 @@ class LibrerCoreImportDataMixin:
         record.fs_codes=tuple(codes[index] for index in order)
         record.fs_sizes=tuple(sizes[index] for index in order)
         record.fs_times=tuple(times[index] for index in order)
-        record.fs_cd_nrs=tuple(metadata[index][4] for index in order)
+        record.cd_indexes={new_index:metadata[old_index][4] for new_index,old_index in enumerate(order) if metadata[old_index][4] is not None}
         record.fs_parents=tuple(-1 if parents[index]<0 else old_to_new[parents[index]] for index in order)
         record.filestructure=()
-        record.header.references_names=max(0,len(order)-1)
-        record.header.references_cd=references_cd
         record.header.items_names=len(record.filenames)
         record.header.items_cd=len(record.customdata)
         record.header.quant_files=sum(bool(metadata[index][1]) for index in range(1,len(names)))

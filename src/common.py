@@ -163,4 +163,3 @@ def test_regexp(expr):
         return e
 
     return None
-

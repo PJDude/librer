@@ -62,7 +62,12 @@ from common import *
 PARAM_INDICATOR_SIGN = '%'
 
 DATA_FORMAT_VERSION_OLD='0019'
-DATA_FORMAT_VERSION='0021'
+DATA_FORMAT_VERSION_OLDER='0021'
+DATA_FORMAT_VERSION_PREVIOUS='0022'
+DATA_FORMAT_VERSION_PREVIOUS_LAYOUT='0023'
+DATA_FORMAT_VERSION='0024'
+DATA_FORMAT_VERSION_CURRENT_LAYOUT=(DATA_FORMAT_VERSION_OLDER,DATA_FORMAT_VERSION_PREVIOUS,DATA_FORMAT_VERSION_PREVIOUS_LAYOUT,DATA_FORMAT_VERSION)
+ZSTD_MAX_COMPRESSION_LEVEL=22
 
 REPOS_INFO_FILE_OLD="repo.dat"
 REPOS_INFO_FILE="librer_rep.dat"
@@ -148,14 +153,16 @@ def compress_with_header_update(header,data,compression,datalabel,zip_file,write
         filelabel=datalabel if datalabel else "HEADER"
         tablabel=datalabel if datalabel else "header"
 
+        data_to_pack=data
+        if not datalabel and isinstance(data,dict):
+            data_to_pack={key:value for key,value in data.items() if key not in occupancy_header_fields}
+
         t0 = perf_counter()
-        data_ser_mp = packb(data)
+        data_ser_mp = packb(data_to_pack)
         data_ser_compr = ZstdCompressor(level=compression,threads=-1).compress(data_ser_mp) if datalabel else data_ser_mp
         t1 = perf_counter()
         tdiff=t1-t0
 
-        size3,size2,size1=asizeof(data_ser_compr),asizeof(data_ser_mp),asizeof(data)
-        header.zipinfo[tablabel]=(size3,size2,size1)
         header.compression_time[tablabel] = tdiff
 
         if not datalabel:
@@ -164,8 +171,11 @@ def compress_with_header_update(header,data,compression,datalabel,zip_file,write
 
         if write_raw:
             zip_file.writestr(filelabel + ".raw",data_ser_mp)
-
-            zip_file.writestr(filelabel + ".str",'\n'.join([str(x) for x in data]))
+            if isinstance(data_to_pack,dict):
+                debug_text='\n'.join(f'{key}: {value}' for key,value in data_to_pack.items())
+            else:
+                debug_text='\n'.join(str(value) for value in data_to_pack)
+            zip_file.writestr(filelabel + ".str",debug_text)
         else:
             zip_file.writestr(filelabel,data_ser_compr)
 
@@ -207,7 +217,156 @@ REPACK_CODE = 3
 
 hist_code_2_str={CREATION_CODE:'creation ',EXPORT_CODE:'export   ',IMPORT_CODE:'import   ',REPACK_CODE:'repack   '}
 
-record_data_fields=("fs_names","fs_codes","fs_sizes","fs_times","fs_cd_nrs","fs_parents")
+record_filesystem_components=(
+    ("names","fs_names"),
+    ("codes","fs_codes"),
+    ("sizes","fs_sizes"),
+    ("mtimes","fs_times"),
+    ("parents","fs_parents"),
+)
+record_data_components=record_filesystem_components + (("cd_indexes","cd_indexes"),)
+record_data_fields=tuple(component_name for component_name,_ in record_data_components)
+record_data_attributes=tuple(attribute_name for _,attribute_name in record_data_components)
+record_component_legacy_names={
+    "names":("fs_names",),
+    "codes":("fs_codes",),
+    "sizes":("fs_sizes",),
+    "mtimes":("times","fs_times"),
+    "parents":("fs_parents",),
+    "cd_indexes":("fs_cd_nrs",),
+    "cd":("customdata",),
+}
+occupancy_header_fields=("zipinfo","ext_stats","ext_stats_size")
+header_basic_fields=(
+    'label','scan_path','creation_time','rid','quant_files','quant_folders','sum_size','free',
+    'data_format_version','creation_os','creation_host','compression_level','items_names','items_cd',
+    'cde_size_extracted',
+)
+obsolete_header_fields={'references_names','references_cd'}
+
+def record_component_name(zip_file,component_name):
+    names=set(zip_file.namelist())
+    if component_name in names:
+        return component_name
+    return next((legacy_name for legacy_name in record_component_legacy_names.get(component_name,()) if legacy_name in names),None)
+
+def normalize_cd_indexes(index_data):
+    if isinstance(index_data,dict):
+        return {int(fs_index):cd_index for fs_index,cd_index in index_data.items() if cd_index is not None}
+    return {fs_index:cd_index for fs_index,cd_index in enumerate(index_data) if cd_index is not None}
+
+def filesystem_data_has_root(filesystem_data):
+    names=filesystem_data['names']
+    parents=filesystem_data['parents']
+    return bool(names) and names[0]=='' and parents[0]<0
+
+def filesystem_data_without_root(filesystem_data):
+    names=tuple(filesystem_data['names'])
+    codes=tuple(filesystem_data['codes'])
+    sizes=tuple(filesystem_data['sizes'])
+    mtimes=tuple(filesystem_data['mtimes'])
+    parents=tuple(filesystem_data['parents'])
+    cd_indexes=normalize_cd_indexes(filesystem_data['cd_indexes'])
+    if not filesystem_data_has_root(filesystem_data):
+        return {'names':names,'codes':codes,'sizes':sizes,'mtimes':mtimes,'parents':parents,'cd_indexes':cd_indexes}
+    return {
+        'names':names[1:],
+        'codes':codes[1:],
+        'sizes':sizes[1:],
+        'mtimes':mtimes[1:],
+        'parents':tuple(-1 if parent==0 else parent-1 for parent in parents[1:]),
+        'cd_indexes':{fs_index-1:cd_index for fs_index,cd_index in cd_indexes.items() if fs_index>0},
+    }
+
+def filesystem_data_with_root(filesystem_data):
+    if filesystem_data_has_root(filesystem_data):
+        return {
+            'names':tuple(filesystem_data['names']),
+            'codes':tuple(filesystem_data['codes']),
+            'sizes':tuple(filesystem_data['sizes']),
+            'mtimes':tuple(filesystem_data['mtimes']),
+            'parents':tuple(filesystem_data['parents']),
+            'cd_indexes':normalize_cd_indexes(filesystem_data['cd_indexes']),
+        }
+    filesystem_data=filesystem_data_without_root(filesystem_data)
+    names=filesystem_data['names']
+    root_code=LUT_encode[(True,False,False,False,False,bool(names),False,False,False,False)]
+    return {
+        'names':('',)+tuple(names),
+        'codes':(root_code,)+tuple(filesystem_data['codes']),
+        'sizes':(0,)+tuple(filesystem_data['sizes']),
+        'mtimes':(0,)+tuple(filesystem_data['mtimes']),
+        'parents':(-1,)+tuple(0 if parent<0 else parent+1 for parent in filesystem_data['parents']),
+        'cd_indexes':{fs_index+1:cd_index for fs_index,cd_index in filesystem_data['cd_indexes'].items()},
+    }
+
+def normalize_header_component_names(header):
+    compression_time=getattr(header,'compression_time',None)
+    if isinstance(compression_time,dict):
+        for new_name,old_names in record_component_legacy_names.items():
+            if new_name not in compression_time:
+                for old_name in old_names:
+                    if old_name in compression_time:
+                        compression_time[new_name]=compression_time[old_name]
+                        break
+            for old_name in old_names:
+                compression_time.pop(old_name,None)
+
+def copy_current_record_components(source_zip,target_zip,header):
+    normalize_header_component_names(header)
+    header.compression_time.setdefault('cd_indexes',0)
+    header.compression_time.setdefault('cd',0)
+
+    filesystem_data={}
+    for component_name,_attribute_name in record_filesystem_components:
+        source_name=record_component_name(source_zip,component_name) or component_name
+        serialized=ZstdDecompressor().decompress(source_zip.read(source_name))
+        filesystem_data[component_name]=unpackb(serialized,strict_map_key=False)
+
+    index_component=record_component_name(source_zip,'cd_indexes')
+    filesystem_data['cd_indexes']=unpackb(
+        ZstdDecompressor().decompress(source_zip.read(index_component)),
+        strict_map_key=False,
+    ) if index_component else {}
+    filesystem_data=filesystem_data_without_root(filesystem_data)
+    for component_name,_attribute_name in record_filesystem_components:
+        start_time=perf_counter()
+        serialized=packb(filesystem_data[component_name])
+        compressed=ZstdCompressor(level=header.compression_level,threads=-1).compress(serialized)
+        target_zip.writestr(component_name,compressed)
+        header.compression_time[component_name]=perf_counter()-start_time
+
+    cd_component=record_component_name(source_zip,'cd')
+    if header.items_cd:
+        start_time=perf_counter()
+        serialized=packb(filesystem_data['cd_indexes'])
+        compressed=ZstdCompressor(level=header.compression_level,threads=-1).compress(serialized)
+        target_zip.writestr('cd_indexes',compressed)
+        header.compression_time['cd_indexes']=perf_counter()-start_time
+        if not cd_component:
+            raise KeyError('record custom data component is missing')
+        target_zip.writestr('cd',source_zip.read(cd_component))
+    else:
+        header.compression_time.pop('cd_indexes',None)
+        header.compression_time['cd']=0
+
+    normalize_header_component_names(header)
+
+def header_data_parts(header):
+    header_data=header.__dict__
+    header_basic={key:value for key,value in header_data.items() if key in header_basic_fields}
+    header_info={key:value for key,value in header_data.items() if key not in header_basic_fields and key not in occupancy_header_fields and key not in obsolete_header_fields}
+    return header_basic,header_info
+
+def write_record_headers(zip_file,header,diagnostic_json=False):
+    normalize_header_component_names(header)
+    header_basic,header_info=header_data_parts(header)
+    if diagnostic_json:
+        zip_file.writestr('HEADER.json',json_dumps(header_basic,ensure_ascii=False,indent=2,sort_keys=True))
+        zip_file.writestr('HEADER_INFO.json',json_dumps(header_info,ensure_ascii=False,indent=2,sort_keys=True))
+    else:
+        zip_file.writestr('HEADER',packb(header_basic))
+        zip_file.writestr('HEADER_INFO',packb(header_info))
 
 #######################################################################
 class Header :
@@ -234,16 +393,11 @@ class Header :
         self.items_names=0
         self.items_cd=0
 
-        self.references_names = 0
-        self.references_cd = 0
-
         self.cde_list = []
         self.cde_stats_size={}
         self.files_cde_errors_quant = {}
         self.cde_errors_quant_all = 0
         self.cde_stats_time_all = 0
-
-        self.zipinfo = {}
 
         self.scanning_time=0
 
@@ -254,6 +408,6 @@ class Header :
         self.compression_time = {}
         self.compression_time['filestructure']=0
         self.compression_time['filenames']=0
-        self.compression_time['customdata']=0
+        self.compression_time['cd']=0
 
         self.history_stack=[ (CREATION_CODE,int(time())) ]

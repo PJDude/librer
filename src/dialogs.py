@@ -30,6 +30,8 @@ from os import name as os_name
 from tkinter import Frame,Label,BooleanVar,DoubleVar,StringVar,Toplevel,Canvas,Text
 from tkinter.ttk import Button,Scrollbar,Progressbar,Checkbutton,Entry,Combobox
 
+GEOMETRY_CONFIG_KEY='dialog_geometries'
+
 def set_geometry_by_parent(widget,parent):
     x_offset = int(parent.winfo_rootx()+0.5*(parent.winfo_width()-widget.winfo_width()))
     y_offset = int(parent.winfo_rooty()+0.5*(parent.winfo_height()-widget.winfo_height()))
@@ -39,7 +41,7 @@ def set_geometry_by_parent(widget,parent):
 locked_by_child={}
 
 class GenericDialog:
-    def __init__(self,parent,icon,bg_color,title,pre_show=None,post_close=None,min_width=600,min_height=400):
+    def __init__(self,parent,icon,bg_color,title,pre_show=None,post_close=None,min_width=600,min_height=400,geometry_key=None):
         self.bg_color=bg_color
 
         self.icon = icon
@@ -63,6 +65,11 @@ class GenericDialog:
         widget.bind("<FocusIn>",lambda event : self.focusin() )
 
         self.parent=parent
+        self.geometry_key=geometry_key
+        try:
+            self.geometry_config=self.parent._root().dialog_geometry_config
+        except Exception:
+            self.geometry_config=None
 
         self.pre_show=pre_show
         self.post_close=post_close
@@ -101,6 +108,36 @@ class GenericDialog:
     def set_mins(self,min_width,min_height):
         self.widget.minsize(min_width, min_height)
 
+    def get_geometry_key(self):
+        if self.geometry_key:
+            return self.geometry_key
+        return self.get_legacy_geometry_key()
+
+    def get_legacy_geometry_key(self):
+        parent_top=self.parent.winfo_toplevel()
+        parent_title='main' if parent_top==self.parent._root() else parent_top.title()
+        return f'{self.__class__.__name__}:{parent_title}:{self.widget.title()}'
+
+    def get_saved_geometry(self):
+        if not self.geometry_config:
+            return None
+        geometry_map=self.geometry_config.cfg.get(GEOMETRY_CONFIG_KEY,{})
+        geometry=geometry_map.get(self.get_geometry_key()) if isinstance(geometry_map,dict) else None
+        if not geometry and not self.geometry_key and isinstance(geometry_map,dict):
+            geometry=geometry_map.get(self.get_legacy_geometry_key())
+        if not geometry and self.get_geometry_key()=='search_results':
+            geometry=self.geometry_config.cfg.get('geometry_search')
+        return geometry
+
+    def save_geometry(self):
+        if not self.geometry_config:
+            return
+        geometry_map=self.geometry_config.cfg.get(GEOMETRY_CONFIG_KEY,{})
+        if not isinstance(geometry_map,dict):
+            geometry_map={}
+        geometry_map[self.get_geometry_key()]=self.widget.geometry()
+        self.geometry_config.set(GEOMETRY_CONFIG_KEY,geometry_map)
+
     def return_bind(self,event):
         widget=event.widget
         try:
@@ -135,7 +172,11 @@ class GenericDialog:
         self.pre_focus=self.parent.focus_get()
 
         widget.update()
-        set_geometry_by_parent(widget,self.parent)
+        saved_geometry=self.get_saved_geometry()
+        if saved_geometry:
+            widget.geometry(saved_geometry)
+        else:
+            set_geometry_by_parent(widget,self.parent)
 
         self.wait_var.set(False)
         self.res_bool=False
@@ -151,7 +192,8 @@ class GenericDialog:
             self.focus.focus_set()
             #focus.focus_force()
 
-        set_geometry_by_parent(widget,self.parent)
+        if not saved_geometry:
+            set_geometry_by_parent(widget,self.parent)
 
         if self.do_command_after_show:
             commnad_res = self.do_command_after_show()
@@ -175,6 +217,8 @@ class GenericDialog:
         global locked_by_child
         if locked_by_child[widget]:
             return
+
+        self.save_geometry()
 
         if not force_hide and self.command_on_close:
             self.command_on_close()
@@ -220,7 +264,20 @@ class LabelDialog(GenericDialog):
 
         super().show()
 
-class LabelDialogQuestion(LabelDialog):
+class _DialogOkAction:
+    def ok(self):
+        self.res_bool = True
+        self.wait_var.set(True)
+        super().hide()
+
+
+class _InputDialogOkAction(_DialogOkAction):
+    def ok(self):
+        self.res_str = self.entry_val.get()
+        super().ok()
+
+
+class LabelDialogQuestion(_DialogOkAction, LabelDialog):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=300,min_height=200,image=''):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
@@ -231,11 +288,6 @@ class LabelDialogQuestion(LabelDialog):
         self.ok_button.pack(side='right', anchor='n',padx=5,pady=5)
 
         self.focus=self.cancel_button
-
-    def ok (self):
-        self.res_bool=True
-        self.wait_var.set(True)
-        super().hide()
 
     def show(self,title='',message=''):
         self.res_bool=False
@@ -503,7 +555,7 @@ class TextDialogInfo(GenericDialog):
         self.focus = self_text
         super().show()
 
-class TextDialogQuestion(TextDialogInfo):
+class TextDialogQuestion(_DialogOkAction, TextDialogInfo):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=800,min_height=400,image=''):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
@@ -515,15 +567,10 @@ class TextDialogQuestion(TextDialogInfo):
 
         self.focus=self.cancel_button
 
-    def ok (self):
-        self.res_bool=True
-        self.wait_var.set(True)
-        super().hide()
-
     def show(self,title='',message='',uplabel_text=''):
         super().show(title,message,uplabel_text)
 
-class EntryDialogQuestion(LabelDialog):
+class EntryDialogQuestion(_InputDialogOkAction, LabelDialog):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=400,min_height=120):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
@@ -548,11 +595,6 @@ class EntryDialogQuestion(LabelDialog):
         else:
             super().return_bind(event)
 
-    def ok(self):
-        self.res_bool= True
-        self.res_str = self.entry_val.get()
-        super().hide()
-
     def show(self,title='',message='',initial=''):
         self.entry_val.set(initial)
         self.entry.selection_range(0, 'end')
@@ -560,7 +602,7 @@ class EntryDialogQuestion(LabelDialog):
         self.res_str=''
         super().show(title,message)
 
-class ComboboxDialogQuestion(LabelDialog):
+class ComboboxDialogQuestion(_InputDialogOkAction, LabelDialog):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=400,min_height=120):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
@@ -584,11 +626,6 @@ class ComboboxDialogQuestion(LabelDialog):
             self.button_ok.invoke()
         else:
             super().return_bind(event)
-
-    def ok(self):
-        self.res_bool= True
-        self.res_str = self.entry_val.get()
-        super().hide()
 
     def show(self,title='',message='',initial=''):
         self.entry_val.set(initial)

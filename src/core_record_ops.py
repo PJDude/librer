@@ -36,6 +36,8 @@ class LibrerCoreRecordOpsMixin:
         self.log.info(f'export {record.header.label} -> {new_file_path}')
 
         try:
+            if not record.load_header_info():
+                raise ValueError(f'cannot load detailed header information from {record.file_path}')
             exported_header=deepcopy(record.header)
             exported_header.history_stack.append((EXPORT_CODE,int(time()),new_file_path))
 
@@ -46,7 +48,6 @@ class LibrerCoreRecordOpsMixin:
                     raise ValueError('cannot load record custom data for export')
 
                 exported_header.data_format_version=DATA_FORMAT_VERSION
-                exported_header.zipinfo={}
                 exported_header.compression_time={}
                 compression_level=exported_header.compression_level
 
@@ -55,32 +56,28 @@ class LibrerCoreRecordOpsMixin:
                     serialized=packb(data)
                     compressed=ZstdCompressor(level=compression_level,threads=-1).compress(serialized)
                     zip_file.writestr(component_name,compressed)
-                    exported_header.zipinfo[component_name]=(asizeof(compressed),asizeof(serialized),asizeof(data))
                     exported_header.compression_time[component_name]=perf_counter()-time_start
 
+                filesystem_data=filesystem_data_without_root({
+                    component_name:getattr(record,attribute_name)
+                    for component_name,attribute_name in record_data_components
+                })
                 with ZipFile(new_file_path,"w") as zip_file:
-                    for component_name in record_data_fields:
-                        write_component(zip_file,component_name,getattr(record,component_name))
+                    for component_name,_attribute_name in record_filesystem_components:
+                        write_component(zip_file,component_name,filesystem_data[component_name])
                     if exported_header.items_cd:
-                        write_component(zip_file,'customdata',record.customdata)
+                        write_component(zip_file,'cd_indexes',filesystem_data['cd_indexes'])
+                        write_component(zip_file,'cd',record.customdata)
                     else:
-                        exported_header.zipinfo['customdata']=(0,0,0)
-                        exported_header.compression_time['customdata']=0
+                        exported_header.compression_time.pop('cd_indexes',None)
+                        exported_header.compression_time['cd']=0
 
-                    header_ser=packb(exported_header.__dict__)
-                    header_size=asizeof(header_ser)
-                    exported_header.zipinfo['header']=(header_size,header_size,asizeof(exported_header))
-                    header_ser=packb(exported_header.__dict__)
-                    zip_file.writestr('HEADER',header_ser)
+                    write_record_headers(zip_file,exported_header)
             else:
                 with ZipFile(record.file_path,"r") as src_zip_file:
                     with ZipFile(new_file_path,"w") as zip_file:
-                        for component_name in record_data_fields:
-                            zip_file.writestr(component_name,src_zip_file.read(component_name))
-                        if exported_header.items_cd:
-                            zip_file.writestr('customdata',src_zip_file.read('customdata'))
-                        header_ser=packb(exported_header.__dict__)
-                        zip_file.writestr('HEADER',header_ser)
+                        copy_current_record_components(src_zip_file,zip_file,exported_header)
+                        write_record_headers(zip_file,exported_header)
         except Exception as ex_ex:
             self.log.error(f'export error {ex_ex}')
             return str(ex_ex)
@@ -96,6 +93,8 @@ class LibrerCoreRecordOpsMixin:
         filesystem_was_loaded=bool(getattr(record,'decompressed_filestructure',False))
         customdata_was_loaded=bool(getattr(record,'decompressed_customdata',False))
         try:
+            if not record.load_header_info():
+                raise ValueError(f'cannot load detailed header information from {record.file_path}')
             if not getattr(record,'decompressed_filestructure',False) and not record.decompress_filestructure():
                 raise ValueError(f'cannot load filesystem from {record.file_path}')
             if keep_cd and record.header.items_cd and not getattr(record,'decompressed_customdata',False):
@@ -106,17 +105,17 @@ class LibrerCoreRecordOpsMixin:
             fs_codes=list(record.fs_codes)
             fs_sizes=tuple(record.fs_sizes)
             fs_times=tuple(record.fs_times)
-            fs_cd_nrs=list(record.fs_cd_nrs)
+            cd_indexes=dict(record.cd_indexes)
             fs_parents=tuple(record.fs_parents)
-            component_lengths={len(values) for values in (fs_names,fs_codes,fs_sizes,fs_times,fs_cd_nrs,fs_parents)}
+            component_lengths={len(values) for values in (fs_names,fs_codes,fs_sizes,fs_times,fs_parents)}
             if len(component_lengths)!=1:
                 raise ValueError('filesystem components have inconsistent lengths')
+            had_custom_data=bool(record.header.items_cd or any(LUT_decode[code][4] for code in fs_codes))
 
             new_header=deepcopy(record.header)
             new_header.label=new_label
             new_header.compression_level=new_compression
             new_header.data_format_version=DATA_FORMAT_VERSION
-            new_header.references_names=max(0,len(fs_names)-1)
             new_header.items_names=len(set(fs_names[1:]))
             new_header.history_stack.append((REPACK_CODE,int(time()),record.header.label,record.header.compression_level,bool(keep_cd)))
 
@@ -131,11 +130,10 @@ class LibrerCoreRecordOpsMixin:
                     flags[7]=False  # extraction aborted
                     flags[8]=False  # extraction returned no data
                     fs_codes[index]=LUT_encode[tuple(flags)]
-                    fs_cd_nrs[index]=None
+                cd_indexes.clear()
 
                 new_header.items_cd=0
-                new_header.references_cd=0
-                if record.header.items_cd or record.header.references_cd:
+                if had_custom_data:
                     new_header.cde_list=[]
                     new_header.cde_size_extracted=0
                     new_header.files_cde_size=0
@@ -151,9 +149,7 @@ class LibrerCoreRecordOpsMixin:
                     new_header.cde_stats_time_all=0
             else:
                 new_header.items_cd=len(customdata)
-                new_header.references_cd=sum(bool(LUT_decode[code][4]) for code in fs_codes)
 
-            new_header.zipinfo={}
             new_header.compression_time={}
             def write_component(zip_file,component_name,data):
                 self.info_line=f'Compressing {component_name} ({bytes_to_str(asizeof(data))})'
@@ -161,31 +157,28 @@ class LibrerCoreRecordOpsMixin:
                 serialized=packb(data)
                 compressed=ZstdCompressor(level=new_compression,threads=-1).compress(serialized)
                 zip_file.writestr(component_name,compressed)
-                new_header.zipinfo[component_name]=(asizeof(compressed),asizeof(serialized),asizeof(data))
                 new_header.compression_time[component_name]=perf_counter()-time_start
 
             with ZipFile(new_file_path,"w") as zip_file:
-                for component_name,data in (
-                    ('fs_names',fs_names),
-                    ('fs_codes',tuple(fs_codes)),
-                    ('fs_sizes',fs_sizes),
-                    ('fs_times',fs_times),
-                    ('fs_cd_nrs',tuple(fs_cd_nrs)),
-                    ('fs_parents',fs_parents),
-                ):
-                    write_component(zip_file,component_name,data)
+                filesystem_data=filesystem_data_without_root({
+                    'names':fs_names,
+                    'codes':tuple(fs_codes),
+                    'sizes':fs_sizes,
+                    'mtimes':fs_times,
+                    'parents':fs_parents,
+                    'cd_indexes':cd_indexes,
+                })
+                for component_name in record_data_fields:
+                    if component_name=='cd_indexes' and not customdata:
+                        continue
+                    write_component(zip_file,component_name,filesystem_data[component_name])
 
                 if customdata:
-                    write_component(zip_file,'customdata',customdata)
+                    write_component(zip_file,'cd',customdata)
                 else:
-                    new_header.zipinfo['customdata']=(0,0,0)
-                    new_header.compression_time['customdata']=0
+                    new_header.compression_time['cd']=0
 
-                header_ser=packb(new_header.__dict__)
-                header_size=asizeof(header_ser)
-                new_header.zipinfo['header']=(header_size,header_size,asizeof(new_header))
-                header_ser=packb(new_header.__dict__)
-                zip_file.writestr('HEADER',header_ser)
+                write_record_headers(zip_file,new_header)
 
             new_record=self.create()
             if res:=new_record.load(new_file_path):
@@ -214,9 +207,9 @@ class LibrerCoreRecordOpsMixin:
             if not filesystem_was_loaded and getattr(record,'decompressed_filestructure',False):
                 try:
                     record.unload_filestructure()
-                    for component_name in record_data_fields:
-                        if hasattr(record,component_name):
-                            delattr(record,component_name)
+                    for attribute_name in record_data_attributes:
+                        if hasattr(record,attribute_name):
+                            delattr(record,attribute_name)
                     if hasattr(record,'fs_children'):
                         delattr(record,'fs_children')
                 except Exception as unload_error:

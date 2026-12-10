@@ -167,6 +167,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.text_info_dialog = TextDialogInfo(self.main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+            self.text_info_dialog.geometry_key='record_info'
             self.fix_text_dialog(self.text_info_dialog)
 
             self.text_info_dialog.cancel_button.configure(text=STR('Cancel'),compound='left')
@@ -177,11 +178,28 @@ class GuiDialogsMixin:
         return self.text_info_dialog
     @restore_status_line
     @block
+    def get_text_custom_data_dialog(self):
+        if not self.text_custom_data_dialog_created:
+            self.status(STR("Creating dialog ..."))
+
+            self.text_custom_data_dialog = TextDialogInfo(self.main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+            self.text_custom_data_dialog.geometry_key='custom_data'
+            self.fix_text_dialog(self.text_custom_data_dialog)
+
+            self.text_custom_data_dialog.cancel_button.configure(text=STR('Cancel'),compound='left')
+            self.text_custom_data_dialog.copy_button.configure(text=STR('Copy'),compound='left')
+
+            self.text_custom_data_dialog_created = True
+
+        return self.text_custom_data_dialog
+    @restore_status_line
+    @block
     def get_simple_question_dialog(self):
         if not self.simple_question_dialog_created:
             self.status(STR("Creating dialog ..."))
 
             self.simple_question_dialog = LabelDialogQuestion(self.main,(self.ico_record_delete,self.ico_record_delete),self.bg_color,pre_show=self.pre_show,post_close=self.post_close,image=self.ico_warning)
+            self.simple_question_dialog.geometry_key='simple_question'
 
             self.simple_question_dialog.label.configure(justify='left')
             self.simple_question_dialog.cancel_button.configure(text=STR('Cancel'),compound='left')
@@ -254,6 +272,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.scan_dialog=dialog=GenericDialog(self.main,(self.ico_record_new,self.ico_record_new),self.bg_color,'---',pre_show=self.pre_show,post_close=self.post_close,min_width=800,min_height=550)
+            dialog.geometry_key='scan'
 
             if TkVersion<9.0:
                 try:
@@ -534,6 +553,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.progress_dialog_on_scan = ProgressDialog(self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.progress_dialog_on_scan.geometry_key='progress_scan'
 
             self.progress_dialog_on_scan.command_on_close = self.progress_dialog_abort
 
@@ -548,6 +568,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.simple_progress_dialog_on_scan = ProgressDialog(self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False),ShowProgress=False,min_width=400,min_height=200)
+            self.simple_progress_dialog_on_scan.geometry_key='simple_progress_scan'
 
             self.simple_progress_dialog_on_scan.command_on_close = self.progress_dialog_abort
 
@@ -566,6 +587,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.info_dialog_on_main = LabelDialog(self.main,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget: self.pre_show(on_main_window_dialog=True,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=True))
+            self.info_dialog_on_main.geometry_key='info_main'
             self.info_dialog_on_main_created = True
 
         return self.info_dialog_on_main
@@ -576,6 +598,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.info_dialog_on_settings = LabelDialog(self.settings_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget: self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.info_dialog_on_settings.geometry_key='info_settings'
             self.info_dialog_on_settings_created = True
 
         return self.info_dialog_on_settings
@@ -586,6 +609,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.info_dialog_on_scan = LabelDialog(self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget: self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.info_dialog_on_scan.geometry_key='info_scan'
             self.info_dialog_on_scan_created = True
 
         return self.info_dialog_on_scan
@@ -596,6 +620,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.text_dialog_on_scan = TextDialogInfo(self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.text_dialog_on_scan.geometry_key='text_scan'
             self.fix_text_dialog(self.text_dialog_on_scan)
             self.text_dialog_on_scan.cancel_button.configure(text=STR('Close'))
             self.text_dialog_on_scan.copy_button.configure(text=STR('Copy'),compound='left')
@@ -610,6 +635,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.text_ask_dialog_on_scan = TextDialogQuestion(self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget: self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False),image=self.ico_warning)
+            self.text_ask_dialog_on_scan.geometry_key='text_ask_scan'
             self.fix_text_dialog(self.text_ask_dialog_on_scan)
             self.text_ask_dialog_on_scan.cancel_button.configure(text=STR('Cancel'))
             self.text_ask_dialog_on_scan.copy_button.configure(text=STR('Copy'),compound='left')
@@ -624,6 +650,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.ask_dialog_on_scan = LabelDialogQuestion(self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget: self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False),image=self.ico_warning)
+            self.ask_dialog_on_scan.geometry_key='ask_scan'
             self.ask_dialog_on_scan_created = True
 
         return self.ask_dialog_on_scan
@@ -634,6 +661,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.progress_dialog_on_main = ProgressDialog(self.main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+            self.progress_dialog_on_main.geometry_key='progress_main'
             self.progress_dialog_on_main.set_mins(300, 100)
             self.progress_dialog_on_main.command_on_close = self.progress_dialog_abort
 
@@ -658,6 +686,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.progress_dialog_on_find = ProgressDialog(self.find_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget: self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.progress_dialog_on_find.geometry_key='progress_find'
             self.progress_dialog_on_find.command_on_close = self.progress_dialog_find_abort
             self.widget_tooltip(self.progress_dialog_on_find.abort_button,STR('Abort searching.'))
 
@@ -681,6 +710,7 @@ class GuiDialogsMixin:
         if not self.repack_dialog_created:
 
             self.repack_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Rename / Repack record'),pre_show=self.pre_show,post_close=self.post_close,min_width=400,min_height=200)
+            self.repack_dialog.geometry_key='repack'
             self.repack_cd_var = BooleanVar()
             #self.repack_crc_var = BooleanVar()
             self.repack_compr_var = IntVar()
@@ -734,6 +764,7 @@ class GuiDialogsMixin:
 
         if not self.cathy_import_dialog_created:
             self.cathy_import_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Cathy Import Records'),pre_show=self.pre_show,post_close=self.post_close,min_width=400,min_height=200)
+            self.cathy_import_dialog.geometry_key='cathy_import'
             self.cathy_import_separate = BooleanVar()
             self.cathy_import_separate.set(False)
             self.cathy_import_compr_var = IntVar()
@@ -797,6 +828,7 @@ class GuiDialogsMixin:
 
         if not self.wii_import_dialog_created:
             self.wii_import_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Where Is It ? Import Records'),pre_show=self.pre_show,post_close=self.post_close,min_width=400,min_height=200)
+            self.wii_import_dialog.geometry_key='wii_import'
             self.wii_import_separate = BooleanVar()
             self.wii_import_separate.set(False)
             self.wii_import_compr_var = IntVar()
@@ -857,6 +889,7 @@ class GuiDialogsMixin:
         if not self.entry_ask_dialog_created:
             self.status(STR("Creating dialog ..."))
             self.entry_ask_dialog = EntryDialogQuestion(self.main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+            self.entry_ask_dialog.geometry_key='entry_ask'
             self.entry_ask_dialog.cancel_button.configure(text=STR('Cancel'))
 
             self.entry_ask_dialog_created = True
@@ -867,6 +900,7 @@ class GuiDialogsMixin:
         if not self.assign_to_group_dialog_created:
             self.status(STR("Creating dialog ..."))
             self.assign_to_group_dialog = ComboboxDialogQuestion(self.main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+            self.assign_to_group_dialog.geometry_key='assign_to_group'
             self.assign_to_group_dialog_created = True
         return self.assign_to_group_dialog
     @restore_status_line
@@ -876,6 +910,7 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.settings_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Settings'),pre_show=self.pre_show,post_close=self.post_close)
+            self.settings_dialog.geometry_key='settings'
 
             sfdma = self.settings_dialog.area_main
 
@@ -948,6 +983,11 @@ class GuiDialogsMixin:
             self.column_size_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Size\' column'),variable=self.column_size_var,command=self.settings_columns_preview)
             self.column_size_cb.grid(row=4,column=0,sticky='news',padx=4,pady=4)
             self.widget_tooltip(self.column_size_cb,STR('Show or hide the file-size column\nin the record list.'))
+
+            self.column_free_var = BooleanVar()
+            self.column_free_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Free space\' column'),variable=self.column_free_var,command=self.settings_columns_preview)
+            self.column_free_cb.grid(row=5,column=0,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(self.column_free_cb,STR('Show or hide the free-space column\nin the record list.'))
 
             self.max_subprocesses_var=IntVar()
             self.max_subprocesses_display_var=IntVar()
@@ -1050,6 +1090,7 @@ class GuiDialogsMixin:
                 (self.check_duplicate_path_var,CFG_KEY_check_duplicate_path),
                 (self.column_time_var,CFG_KEY_column_time),
                 (self.column_size_var,CFG_KEY_column_size),
+                (self.column_free_var,CFG_KEY_column_free),
                 (self.select_found_var,CFG_KEY_select_found),
                 (self.search_after_action_var,CFG_KEY_after_action),
                 (self.expand_search_results_var,CFG_KEY_expand_search_results),
@@ -1070,6 +1111,7 @@ class GuiDialogsMixin:
         self.check_duplicate_path_var.set(self.cfg.get(CFG_KEY_check_duplicate_path))
         self.column_time_var.set(self.cfg.get(CFG_KEY_column_time))
         self.column_size_var.set(self.cfg.get(CFG_KEY_column_size))
+        self.column_free_var.set(self.cfg.get(CFG_KEY_column_free))
         self.select_found_var.set(self.cfg.get(CFG_KEY_select_found))
         self.search_after_action_var.set(self.cfg.get(CFG_KEY_after_action))
         self.expand_search_results_var.set(self.cfg.get(CFG_KEY_expand_search_results))
@@ -1094,6 +1136,7 @@ class GuiDialogsMixin:
             for column,variable in (
                 ('size_h',self.column_size_var),
                 ('ctime_h',self.column_time_var),
+                ('free_h',self.column_free_var),
             )
             if variable.get()
         )
@@ -1252,8 +1295,8 @@ class GuiDialogsMixin:
             translated_tooltip_types[widget,translated_message]=is_info
         self.widget_tooltip_text.update(translated_tooltips)
         self.type_info_or_help=translated_tooltip_types
-        if hasattr(self,'status_find_tooltip_default'):
-            self.status_find_tooltip_default=translate_text(self.status_find_tooltip_default)
+        if hasattr(self,'find_toolbar_tooltip_default'):
+            self.find_toolbar_tooltip_default=translate_text(self.find_toolbar_tooltip_default)
     def settings_language_preview(self,event=None):
         selected_language=self.lang_var.get()
         if selected_language not in langs.lang_dict:
@@ -1288,10 +1331,12 @@ class GuiDialogsMixin:
         original_columns=getattr(
             self,
             'settings_column_visibility_original',
-            (self.cfg.get(CFG_KEY_column_time),self.cfg.get(CFG_KEY_column_size)),
+            (self.cfg.get(CFG_KEY_column_time),self.cfg.get(CFG_KEY_column_size),self.cfg.get(CFG_KEY_column_free)),
         )
         self.column_time_var.set(original_columns[0])
         self.column_size_var.set(original_columns[1])
+        original_free_column=original_columns[2] if len(original_columns)>2 else self.cfg.get(CFG_KEY_column_free)
+        self.column_free_var.set(original_free_column)
         self.settings_columns_preview()
         self.settings_dialog.hide(True)
     def update_main_column_width(self):
@@ -1299,7 +1344,7 @@ class GuiDialogsMixin:
 
         width = tree.winfo_width()
 
-        for col in ('ctime_h','size_h'):
+        for col in ('ctime_h','size_h','free_h'):
             if col in tree['displaycolumns']:
                 width-=tree.column(col)['width']
 
@@ -1504,6 +1549,9 @@ class GuiDialogsMixin:
         if self.cfg.get(CFG_KEY_column_size)!=self.column_size_var.get():
             self.cfg.set(CFG_KEY_column_size,self.column_size_var.get())
 
+        if self.cfg.get(CFG_KEY_column_free)!=self.column_free_var.get():
+            self.cfg.set(CFG_KEY_column_free,self.column_free_var.get())
+
         if self.cfg.get(CFG_KEY_select_found)!=self.select_found_var.get():
             self.cfg.set(CFG_KEY_select_found,self.select_found_var.get())
 
@@ -1524,6 +1572,7 @@ class GuiDialogsMixin:
             ###################################
             #self.find_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Search records'),pre_show=self.pre_show,post_close=self.post_close)
             self.find_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Search records'),pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=True,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=True))
+            self.find_dialog.geometry_key='find'
 
             #self.find_size_use_var = BooleanVar()
             self.find_filename_search_kind_var = StringVar()
@@ -1818,11 +1867,14 @@ class GuiDialogsMixin:
             sfdma.grid_columnconfigure(0, weight=1)
 
             self.info_dialog_on_find = LabelDialog(self.find_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.info_dialog_on_find.geometry_key='info_find'
             self.text_dialog_on_find = TextDialogInfo(self.find_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget: self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.text_dialog_on_find.geometry_key='text_find'
 
             self.fix_text_dialog(self.text_dialog_on_find)
 
             self.results_on_find = LabelDialogQuestion(self.find_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
+            self.results_on_find.geometry_key='results_find'
 
             self.results_on_find.cancel_button.configure(text=STR('Close'),width=20)
 
@@ -1837,10 +1889,9 @@ class GuiDialogsMixin:
         if not self.search_results_dialog_created:
             self.status(STR("Creating dialog ..."))
 
-            self.search_results_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Search results'),pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=True,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=True),min_width=800,min_height=600 )
+            self.search_results_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Search results'),pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=True,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=True),min_width=800,min_height=600,geometry_key='search_results')
             #self.find_dialog.widget
 
-            self.search_results_dialog.widget.bind('<Configure>', self.search_results_dialog_configure)
             self.search_results_dialog.do_command_after_show = self.search_results_dialog_post_show
 
             treeframe=Frame(self.search_results_dialog.area_main)
@@ -1873,7 +1924,9 @@ class GuiDialogsMixin:
             self.REAL_SORT_COLUMN_INDEX_RESULTS={}
 
             for disply_column in self.real_display_columns:
-                self.REAL_SORT_COLUMN_INDEX_RESULTS[disply_column] = self.results_tree["columns"].index(self.REAL_SORT_COLUMN[disply_column])
+                result_column=self.REAL_SORT_COLUMN[disply_column]
+                if result_column in self.results_tree['columns']:
+                    self.REAL_SORT_COLUMN_INDEX_RESULTS[disply_column] = self.results_tree['columns'].index(result_column)
 
             results_tree_yview = results_tree.yview
             self.results_tree_scrollbar = Scrollbar(treeframe, orient='vertical', command=results_tree_yview,takefocus=False)
@@ -1898,18 +1951,9 @@ class GuiDialogsMixin:
 
             self.search_results_dialog_created = True
 
-            geometry = self.cfg.get(CFG_geometry_search)
-            if geometry:
-                self.search_results_dialog.widget.geometry(geometry)
-
         return self.search_results_dialog
     def search_results_dialog_post_show(self):
-        self.search_results_shown=True
         self.results_tree.focus_set()
-    def search_results_dialog_configure(self,event):
-        if self.search_results_shown:
-            geometry = self.search_results_dialog.widget.geometry()
-            self.cfg.set(CFG_geometry_search,str(geometry))
     def clear_results_search(self):
         self.find_clear()
         self.find_results_search()
@@ -1925,13 +1969,16 @@ class GuiDialogsMixin:
             self.status(STR("Creating dialog ..."))
 
             self.about_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,'',pre_show=self.pre_show,post_close=self.post_close)
+            self.about_dialog.geometry_key='about'
 
             frame = LabelFrame(self.about_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False)
             frame.grid(row=0,column=0,sticky='news',padx=4,pady=4)
             self.about_dialog.area_main.grid_rowconfigure(0, weight=1)
 
-            text= f'\n\nLibrer {VER_TIMESTAMP}\n\nAuthor: Piotr Jochymek\nPJ.soft.dev.x@gmail.com\n\n{HOMEPAGE}\n\n'
-            lab2_text=  distro_info + '\n\nData dir: ' + DATA_DIR + '\nLogs dir:' + LOG_DIR + '\n\nCurrent log file: ' + log_file + '\n'
+            star_request1 = 'If you find my projects useful'
+            star_request2 = 'I would be grateful if you could leave a star'
+            text= f'\n\nLibrer {VER_TIMESTAMP}\n\nAuthor: Piotr Jochymek\nPJ.soft.dev.x@gmail.com\n\n{star_request1}\n{star_request2}\n{HOMEPAGE}\n\n'
+            lab2_text=  distro_info + '\n\nData dir\nLogs dir\n\nCurrent log file\n'
             about_text = text + lab2_text
 
             about_label = Text(
@@ -1949,6 +1996,13 @@ class GuiDialogsMixin:
             about_label.tag_add('centered','1.0','end')
             about_label.tag_configure('centered',justify='center')
 
+            for star_line in (star_request1,star_request2):
+                star_start = about_label.search(star_line,'1.0','end')
+                if star_start:
+                    star_end = about_label.index(f'{star_start}+{len(star_line)} chars')
+                    about_label.tag_add(star_line,star_start,star_end)
+                    about_label.tag_configure(star_line,foreground='#B87333',font=('Courier',10,'bold'))
+
             try:
                 about_label.configure(font=('Courier', 10))
             except:
@@ -1961,6 +2015,9 @@ class GuiDialogsMixin:
                 ('author','Author: Piotr Jochymek','https://github.com/PJDude'),
                 ('email','PJ.soft.dev.x@gmail.com','mailto:PJ.soft.dev.x@gmail.com'),
                 ('homepage',HOMEPAGE,HOMEPAGE),
+                ('data_dir','Data dir',DATA_DIR),
+                ('logs_dir','Logs dir',LOG_DIR),
+                ('current_log','Current log file',log),
             )
             for tag,label,target in links:
                 start = about_label.search(label,'1.0','end')
@@ -1994,6 +2051,7 @@ class GuiDialogsMixin:
                     self.exit()
 
             self.license_dialog=GenericDialog(self.main,(self.ico_license,self.ico_license),self.bg_color,'',pre_show=self.pre_show,post_close=self.post_close,min_width=800,min_height=520)
+            self.license_dialog.geometry_key='license'
 
             frame1 = LabelFrame(self.license_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False)
             frame1.grid(row=0,column=0,sticky='news',padx=4,pady=4)

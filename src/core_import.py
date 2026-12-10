@@ -273,7 +273,7 @@ class LibrerCoreImportMixin:
 
         new_record.header.cde_list = [ [expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc] ]
         new_record.header.cde_stats_size={}
-        new_record.header.cde_stats_size[0]=''
+        new_record.header.cde_stats_size[0]=0
 
         new_record.header.scan_path = 'Imported from "Where Is It?"'
 
@@ -335,8 +335,10 @@ class LibrerCoreImportMixin:
         import_index=0
         import_total=len(import_filenames)
         for import_file in import_filenames:
+            if self.abort_action:
+                break
             if progress_callback:
-                progress_callback(import_index+1,import_total)
+                progress_callback(import_index+1,import_total,basename(import_file),'Checking record format')
             new_file_path=None
             try:
                 with ZipFile(import_file, "r") as src_zip_file:
@@ -354,43 +356,55 @@ class LibrerCoreImportMixin:
                         self.db_dir,
                         f'imp.{int(time())}.{import_index}{safe_filename(header.label)}.dat'
                     ])
+                    record_name=header.label or basename(import_file)
 
-                    if header.data_format_version not in (DATA_FORMAT_VERSION,DATA_FORMAT_VERSION_OLD):
+                    if header.data_format_version not in (*DATA_FORMAT_VERSION_CURRENT_LAYOUT,DATA_FORMAT_VERSION_OLD):
                         raise ValueError(f'unsupported record format: {header.data_format_version}')
 
                     current_format=bool(not legacy_format and header.data_format_version==DATA_FORMAT_VERSION)
                     if current_format:
+                        if progress_callback:
+                            progress_callback(import_index+1,import_total,record_name,'Copying current-format record')
+                        if header.data_format_version==DATA_FORMAT_VERSION:
+                            header.__dict__.update(unpackb(src_zip_file.read('HEADER_INFO'),strict_map_key=False))
                         temp_new_header=deepcopy(header)
+                        temp_new_header.data_format_version=DATA_FORMAT_VERSION
                         temp_new_header.history_stack.append((IMPORT_CODE,int(time()),import_file))
 
                         with ZipFile(new_file_path, "w") as zip_file:
-                            for component_name in record_data_fields:
-                                zip_file.writestr(component_name,src_zip_file.read(component_name))
+                            copy_current_record_components(src_zip_file,zip_file,temp_new_header)
 
-                            if header.items_cd:
-                                zip_file.writestr('customdata',src_zip_file.read('customdata'))
-
-                            # Keep the current format's raw msgpack HEADER entry.
-                            compress_with_header_update(temp_new_header,temp_new_header.__dict__,0,None,zip_file)
+                            write_record_headers(zip_file,temp_new_header)
 
                 if not current_format:
                     # Legacy records are converted through LibrerRecord so the
                     # temporary import archive is written with the current fs_* fields.
                     legacy_record=self.create()
                     try:
-                        if load_error:=legacy_record.load(import_file):
+                        if progress_callback:
+                            progress_callback(import_index+1,import_total,record_name,'Loading record for conversion')
+                        if load_error:=legacy_record.load(import_file,allow_legacy=True):
                             raise ValueError(load_error)
+                        if progress_callback:
+                            progress_callback(import_index+1,import_total,record_name,'Decompressing filesystem')
                         if not legacy_record.decompress_filestructure():
                             raise ValueError(f'cannot convert filesystem from {import_file}')
-                        if legacy_record.header.items_cd and not legacy_record.decompress_customdata():
-                            raise ValueError(f'cannot convert custom data from {import_file}')
+                        if legacy_record.header.items_cd:
+                            if progress_callback:
+                                progress_callback(import_index+1,import_total,record_name,'Decompressing custom data')
+                            if not legacy_record.decompress_customdata():
+                                raise ValueError(f'cannot convert custom data from {import_file}')
 
                         legacy_record.header.data_format_version=DATA_FORMAT_VERSION
                         legacy_record.header.history_stack.append((IMPORT_CODE,int(time()),import_file))
+                        if progress_callback:
+                            progress_callback(import_index+1,import_total,record_name,'Compressing converted record')
                         legacy_record.save(print,file_path=new_file_path,compression_level=compression_level)
                     finally:
                         self.records.discard(legacy_record)
 
+                if progress_callback:
+                    progress_callback(import_index+1,import_total,record_name,'Adding record to repository')
                 new_record = self.create()
 
                 if res:=new_record.load(new_file_path) :

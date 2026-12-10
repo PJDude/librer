@@ -864,27 +864,30 @@ class GuiRecordsMixin:
         record.decompress_customdata()
 
         item = self.record_to_item[record]
-        self.tree.item(item,image=self.ico_record_cd_loaded)
+        self.tree.item(item,image=self.get_record_raw_icon(record))
     def set_find_result_record_index(self):
         if self.current_record:
             new_index=librer_core.records_sorted.index(self.current_record)
-            if self.find_result_record_index != new_index:
-                self.find_result_record_index = new_index
-                self.find_result_index=0
+            self.find_result_record_index = new_index
+            record_results = [
+                result for record, result in self.get_find_results_in_tree_order()
+                if record is self.current_record
+            ]
+            if record_results:
+                first_result = record_results[0]
+                self.find_result_index = self.current_record.find_results.index(first_result)
+                self.find_result_navigation_current = (self.current_record, str(first_result[3]))
+            else:
+                self.find_result_index = 0
+                self.find_result_navigation_current = None
     def set_find_result_indexes(self,subpath_list=None):
         if subpath_list:
-            record = librer_core.records_sorted[self.find_result_record_index]
-
-            if record:
-                temp_index=0
-                if record.find_results:
-                    for path_tuple,res_size,res_mtime,index in record.find_results:
-                        if path_tuple==subpath_list:
-                            break
-                        else:
-                            temp_index+=1
-
-                    self.find_result_index=temp_index
+            path_tuple = tuple(subpath_list)
+            for record, result in self.get_find_results_in_tree_order():
+                if record is self.current_record and result[0] == path_tuple:
+                    self.find_result_index = record.find_results.index(result)
+                    self.find_result_navigation_current = (record, str(result[3]))
+                    break
     @block
     def locate_found_item(self,item):
         record,path_tuple,index = self.found_item_to_data[item]
@@ -973,9 +976,9 @@ class GuiRecordsMixin:
 
                     self_item_to_data_index[item] = 0
 
-                    #"fs_names","fs_codes","fs_sizes","fs_times","fs_cd_nrs","fs_parents"
+                    #"fs_names","fs_codes","fs_sizes","fs_times","cd_indexes","fs_parents"
 
-                    self.tree.item(item,tags=self.RECORD, image=self.ico_record_cd if record.has_cd() else self.ico_record)
+                    self.tree.item(item,tags=self.RECORD, image=self.get_record_raw_icon(record))
                     self.tree_on_select() #tylko dla aktualizacji ikony
 
                 this_item_index=self_item_to_data_index[item]
@@ -1021,8 +1024,8 @@ class GuiRecordsMixin:
 
                         tags=self_SYMLINK if is_symlink or is_bind else self_FOUND if self.any_valid_find_results and child_index in find_results_indexes else ''
 
-                        #('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
-                        values = (entry_name,'','0',entry_name,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)) if mtime else '',kind)
+                        #('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
+                        values = (entry_name,'','0',entry_name,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)) if mtime else '',-1,'',kind)
                         sort_index = ( dir_code if is_dir else non_dir_code , sort_val_func(values[sort_index_local]) )
 
                         new_items_values[ ( sort_index,values,entry_name,image,bool(has_files) ) ] = (tags,child_index)
@@ -1042,10 +1045,14 @@ class GuiRecordsMixin:
 
                 self.visible_items_uptodate=False
     def get_record_raw_icon(self,record):
+        if record.decompressed_customdata:
+            return self.ico_record_cd_loaded
+        if record.decompressed_filestructure:
+            return self.ico_record_cd if record.has_cd() else self.ico_record
         return self.ico_record_raw_cd if record.has_cd() else self.ico_record_raw
     @logwrapper
     def groups_show(self):
-        #('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
+        #('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
         self.group_to_item = {}
         self.group_to_size_sum = {}
 
@@ -1056,7 +1063,7 @@ class GuiRecordsMixin:
             self.single_group_show(group)
     def single_group_update_size(self, group):
         sum_size = self.group_to_size_sum[group]
-        self.tree.item(self.group_to_item[group],values=(group,group,0,'',sum_size,bytes_to_str(sum_size),0,'',self.GROUP))
+        self.tree.item(self.group_to_item[group],values=(group,group,0,'',sum_size,bytes_to_str(sum_size),0,'',-1,'',self.GROUP))
     def single_group_show(self,group):
         self.group_to_size_sum[group]=0
         group_item=self.tree.insert('','end',iid=None,open=False,text=group,image=self.ico_group,tags=self.GROUP)
@@ -1078,8 +1085,14 @@ class GuiRecordsMixin:
         #expand_groups=True
         size=record.header.sum_size
 
-        #('data','record','opened','path','size','size_h','ctime','ctime_h','kind')
-        values = (librer_core.get_record_name(record),librer_core.get_record_name(record),0,record.header.scan_path,size,bytes_to_str(size),record.header.creation_time,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(record.header.creation_time)),self.RECORD)
+        #('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
+        free_space=getattr(record.header,'free',-1)
+        if not isinstance(free_space,int) or free_space<0:
+            free_space=-1
+            free_space_display=''
+        else:
+            free_space_display=bytes_to_str(free_space)
+        values = (librer_core.get_record_name(record),librer_core.get_record_name(record),0,record.header.scan_path,size,bytes_to_str(size),record.header.creation_time,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(record.header.creation_time)),free_space,free_space_display,self.RECORD)
 
         try:
             group = librer_core.get_record_group(record)
@@ -1277,7 +1290,7 @@ class GuiRecordsMixin:
                         if item in self.item_to_data_index: #dla rekordu nie spelnione
                             data_index=self.item_to_data_index[item]
 
-                            cd_index=record.fs_cd_nrs[data_index]
+                            cd_index=record.cd_indexes.get(data_index)
 
                             if cd_index is not None:
                                 error_infos.append(f'{cd_index=},type:{type(cd_index)}')
@@ -1300,8 +1313,9 @@ class GuiRecordsMixin:
 
                                     shell_info = (STR('No'),STR('Yes'))[shell]
                                     timeout_info = f'\ntimeout:{timeout}' if timeout else ''
-                                    self.get_text_info_dialog().show(STR('Custom Data of') + f': {file_path}',cd_txt,uplabel_text=f"{command_info}\n\nshell:{shell_info}{timeout_info}\nreturncode:{returncode}\nsize:{bytes_to_str(asizeof(cd_txt))}")
-                                    self.store_text_dialog_fields(self.text_info_dialog)
+                                    custom_data_dialog=self.get_text_custom_data_dialog()
+                                    custom_data_dialog.show(STR('Custom Data of') + f': {file_path}',cd_txt,uplabel_text=f"{command_info}\n\nshell:{shell_info}{timeout_info}\nreturncode:{returncode}\nsize:{bytes_to_str(asizeof(cd_txt))}")
+                                    self.store_text_dialog_fields(custom_data_dialog)
                                     return True
 
                             self.info_dialog_on_main.show(STR('Information'),STR('No Custom data.'))
@@ -1313,11 +1327,22 @@ class GuiRecordsMixin:
 
         return False
     def record_info(self):
-        if not self.block_processing_stack:
-            if self.current_record:
-                time_info = strftime('%Y/%m/%d %H:%M:%S',localtime_catched(self.current_record.header.creation_time))
-                self.get_text_info_dialog().show(STR('Record Info'),librer_core.record_info_alias_wrapper(self.current_record,self.current_record.txtinfo) )
-                self.store_text_dialog_fields(self.text_info_dialog)
+        if self.block_processing_stack or not self.current_record:
+            return
+
+        record=self.current_record
+        self.processing_off('record_info')
+        try:
+            self.main.update_idletasks()
+            record.prepare_info(include_occupancy=True,translate=STR)
+
+            if item:=self.record_to_item.get(record):
+                self.tree.item(item,image=self.get_record_raw_icon(record))
+
+            self.get_text_info_dialog().show(STR('Record Info'),librer_core.record_info_alias_wrapper(record,record.txtinfo))
+            self.store_text_dialog_fields(self.text_info_dialog)
+        finally:
+            self.processing_on()
     def purify_items_cache(self):
         self_item_to_data_index = self.item_to_data_index
         self_tree_exists = self.tree.exists
@@ -1358,12 +1383,6 @@ class GuiRecordsMixin:
     def unload_all_recods(self):
         for record in librer_core.records:
             self.unload_record(record)
-    @logwrapper
-    def show_log(self):
-        self.system_wrapper(log)
-    @logwrapper
-    def show_logs_dir(self):
-        self.system_wrapper(LOG_DIR)
 def bind_app_globals(namespace):
     """Refresh module globals after librer.py configures runtime paths."""
     globals().update(namespace)

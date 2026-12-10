@@ -125,7 +125,7 @@ class GuiNavigationMixin:
         if col:
             colname=tree.column(col,'id')
             if tree.identify("region", event.x, event.y) == 'heading':
-                if colname in ('path','size_h','ctime_h'):
+                if colname in ('path','size_h','ctime_h','free_h'):
                     if self.cfg.get(CFG_KEY_SHOW_TOOLTIPS_HELP):
                         self.tooltip_lab_configure(text='Sort by %s' % self.org_label[colname])
                         self.tooltip_deiconify()
@@ -371,9 +371,11 @@ class GuiNavigationMixin:
 
             _ = {nodes_set_add(child) for child in self_tree_get_children(item)}
 
-        self.status_find_tooltip(self.status_find_tooltip_default)
+        self.find_toolbar_tooltip(self.find_toolbar_tooltip_default)
 
         self.any_valid_find_results = False
+        self.find_result_navigation_current = None
+        self.find_result_navigation_order = None
         self.external_find_params_change=True
 
         try:
@@ -425,6 +427,44 @@ class GuiNavigationMixin:
                 self.finder_wrapper_show()
             else:
                 self.select_find_result(-1)
+    def get_find_results_in_tree_order(self):
+        sort_params = tuple(self.column_sort_last_params)
+        cached_order = getattr(self, 'find_result_navigation_order', None)
+        if cached_order is not None and self.find_result_navigation_sort == sort_params:
+            return cached_order
+
+        tree = self.tree
+        records_in_tree_order = []
+
+        def visit_records(parent_item=''):
+            for item in tree.get_children(parent_item):
+                record = self.item_to_record.get(item)
+                if record is not None:
+                    records_in_tree_order.append(record)
+                else:
+                    visit_records(item)
+
+        visit_records()
+        records_in_tree_order.extend(
+            record for record in librer_core.records_sorted
+            if record not in records_in_tree_order
+        )
+
+        colname = self.REAL_SORT_COLUMN[sort_params[0]]
+        reverse = sort_params[3]
+        if colname not in ('data', 'size', 'ctime'):
+            colname = 'data'
+
+        ordered_results = []
+        for record in records_in_tree_order:
+            if not record.find_results:
+                continue
+            record.find_items_postroces_and_sort(colname, reverse)
+            ordered_results.extend((record, result) for result in record.find_results)
+
+        self.find_result_navigation_sort = sort_params
+        self.find_result_navigation_order = tuple(ordered_results)
+        return self.find_result_navigation_order
     def find_next(self):
         if not self.block_processing_stack:
             if not self.any_valid_find_results:
@@ -641,6 +681,8 @@ class GuiNavigationMixin:
             if self.find_params_changed:
                 self.find_result_record_index=0
                 self.find_result_index=0
+                self.find_result_navigation_current=None
+                self.find_result_navigation_order=None
 
                 self.search_butt.configure(state='normal')
                 self.clear_res_butt.configure(state='disabled')
@@ -662,6 +704,8 @@ class GuiNavigationMixin:
         except Exception as e:
             self.find_result_record_index=0
             self.find_result_index=0
+            self.find_result_navigation_current=None
+            self.find_result_navigation_order=None
             self.find_params_changed=True
             self.external_find_params_change=True
             l_error(e)
@@ -1020,7 +1064,7 @@ class GuiNavigationMixin:
                 #STR("Navigate search results by\n\'Find next (F3)\' & 'Find prev (Shift+F3)'\nactions.")
 
                 #self.results_on_find.show(STR('Search results'),f"{search_info}\n\n" + STR("found") + ": " + str(find_results_quant_sum_format) + ' ' + STR('items') + '.\n\n' + STR("Navigate search results by\n\'Find next (F3)\' & 'Find prev (Shift+F3)'\nactions.") + abort_info)
-                self.status_find_tooltip(f"available search results: {find_results_quant_sum_format}")
+                self.find_toolbar_tooltip(f"available search results: {find_results_quant_sum_format}")
 
                 if not self.searching_aborted and self.all_records_find_results_sum==0:
                     self.results_on_find.show('Search results','No results matching search criteria.')
@@ -1055,43 +1099,36 @@ class GuiNavigationMixin:
         status_to_set=None
         self_tree = self.tree
         if self.any_valid_find_results:
-            settled = False
+            ordered_results = self.get_find_results_in_tree_order()
+            if not ordered_results:
+                self.find_result_navigation_current = None
+                return
 
-            librer_core_records_sorted =librer_core.records_sorted
-            records_quant = len(librer_core_records_sorted)
-            find_result_index_reset=False
+            current = self.find_result_navigation_current
+            current_index = next(
+                (
+                    position
+                    for position, (candidate_record, candidate_result) in enumerate(ordered_results)
+                    if current == (candidate_record, str(candidate_result[3]))
+                ),
+                None,
+            )
+            if current_index is None:
+                navigation_index = 0 if mod > 0 else len(ordered_results) - 1
+            else:
+                navigation_index = (current_index + mod) % len(ordered_results)
 
-            while not settled:
-                record = librer_core_records_sorted[self.find_result_record_index]
-                record_find_results = record.find_results
-
-                record_find_results_len=len(record_find_results)
-
-                if find_result_index_reset:
-                    find_result_index_reset=False
-                    if mod>0:
-                        self.find_result_index = 0
-                    else:
-                        self.find_result_index = record_find_results_len-1
-                else:
-                    self.find_result_index += mod
-
-                if self.find_result_index>=record_find_results_len:
-                    find_result_index_reset=True
-                    self.find_result_record_index += mod
-                    self.find_result_record_index %= records_quant
-                elif self.find_result_index<0:
-                    find_result_index_reset=True
-                    self.find_result_record_index += mod
-                    self.find_result_record_index %= records_quant
-
-                try:
-                    path_tuple,res_size,res_mtime,index=record_find_results[self.find_result_index]
-                except Exception as e:
-                    continue
-                else:
-                    settled=True
-                    status_to_set=f'record find result: {fnumber(self.find_result_index+1 if self.find_result_index>=0 else record_find_results_len+self.find_result_index+1)} / {fnumber(record_find_results_len)} / {fnumber(self.all_records_find_results_sum)}'
+            record, result = ordered_results[navigation_index]
+            path_tuple,res_size,res_mtime,index = result
+            record_find_results = record.find_results
+            self.find_result_index = record_find_results.index(result)
+            self.find_result_record_index = librer_core.records_sorted.index(record)
+            self.find_result_navigation_current = (record, str(index))
+            status_to_set=(
+                f'record find result: {fnumber(self.find_result_index + 1)} / '
+                f'{fnumber(len(record_find_results))} / '
+                f'{fnumber(self.all_records_find_results_sum)}'
+            )
 
             record_item = self.record_to_item[record]
 
@@ -1728,8 +1765,9 @@ class GuiNavigationMixin:
         colname_real = self.REAL_SORT_COLUMN[colname]
         #print('colname_real:',colname_real)
 
-        for record in librer_core.records:
-            record.find_items_postroces_and_sort(colname_real,reverse)
+        if colname_real!='free':
+            for record in librer_core.records:
+                record.find_items_postroces_and_sort(colname_real,reverse)
             #print(record.find_result)
 
         self.column_sort(tree)
@@ -1764,7 +1802,13 @@ class GuiNavigationMixin:
 
             sortval_org = values[self_REAL_SORT_COLUMN_INDEX_colname]
 
-            sortval=(int(sortval_org) if sortval_org.isdigit() else 0) if is_numeric else sortval_org
+            if is_numeric:
+                try:
+                    sortval=int(sortval_org)
+                except (TypeError,ValueError):
+                    sortval=0
+            else:
+                sortval=sortval_org
 
             kind = tree_set(item,'kind')
 
@@ -1783,6 +1827,7 @@ class GuiNavigationMixin:
     @block_and_log
     def column_sort(self, tree):
         self.status('Sorting...')
+        self.find_result_navigation_order = None
         colname,sort_index,is_numeric,reverse,group_code,dir_code,non_dir_code = self.column_sort_last_params
 
         self.column_sort_set_arrow(tree)
