@@ -25,6 +25,8 @@
 ####################################################################################
 
 """GuiDialogs methods extracted from librer.py."""
+import random
+
 from librer import *
 from gui_decorators import block, block_and_log, key_press_guard, logwrapper, restore_status_line
 from tkinter import Text
@@ -1355,6 +1357,21 @@ class GuiDialogsMixin:
         if variant_name not in style.theme_names():
             style.theme_create(variant_name,parent=theme_name)
         return variant_name
+    def remove_treeview_layout_border(self):
+        style = self.ttk_style
+
+        def without_border(layout):
+            adjusted_layout=[]
+            for element,options in layout:
+                adjusted_options=options.copy()
+                if 'border' in adjusted_options:
+                    adjusted_options['border']=0
+                if children:=adjusted_options.get('children'):
+                    adjusted_options['children']=without_border(children)
+                adjusted_layout.append((element,adjusted_options))
+            return adjusted_layout
+
+        style.layout('Treeview',without_border(style.layout('Treeview')))
     def theme_background_color(self,style):
         candidates=[]
         for style_name in ('TFrame','TLabel','TButton','.'):
@@ -1385,6 +1402,7 @@ class GuiDialogsMixin:
 
         self.active_ttk_theme=self.theme_variant_name(style,theme_name)
         style.theme_use(self.active_ttk_theme)
+        self.remove_treeview_layout_border()
         self.bg_color=self.theme_background_color(style)
         tree_heading_font=style.lookup('Treeview','font') or 'TkDefaultFont'
 
@@ -1961,7 +1979,61 @@ class GuiDialogsMixin:
         self.find_results_close()
         self.finder_wrapper_show(False)
     def find_results_close(self):
-        self.search_results_dialog.hide()
+        dialog = getattr(self, 'search_results_dialog', None)
+        if dialog is not None:
+            dialog.hide()
+    def _about_animation_colors(self):
+        if self.fg_content == 'white':
+            return ('#F2C14E', '#73C8A9', '#77A6F7', '#D98BC3', '#F08A5D')
+        return ('#A56800', '#34785C', '#386CB0', '#A64D7A', '#B84F24')
+    def _stop_about_animation(self):
+        job = getattr(self, 'about_animation_job', None)
+        if job is not None:
+            try:
+                self.about_dialog.widget.after_cancel(job)
+            except Exception:
+                pass
+            self.about_animation_job = None
+    def _start_about_animation(self):
+        self._stop_about_animation()
+        self.about_animation_step = 0
+        self.about_animation_from = (184, 115, 51)
+        self.about_animation_to = random.choice(self._about_animation_colors())
+
+        def animate():
+            dialog = self.about_dialog.widget
+            if not dialog.winfo_exists():
+                self.about_animation_job = None
+                return
+
+            steps_per_transition = 40
+            step = self.about_animation_step
+            if step >= steps_per_transition:
+                previous = self.about_animation_to.lstrip('#')
+                self.about_animation_from = tuple(
+                    int(previous[index:index + 2], 16) for index in (0, 2, 4)
+                )
+                self.about_animation_to = random.choice(self._about_animation_colors())
+                self.about_animation_step = step = 0
+
+            progress = step / steps_per_transition
+            eased_progress = progress * progress * (3 - 2 * progress)
+            target = self.about_animation_to.lstrip('#')
+            target_rgb = tuple(int(target[index:index + 2], 16) for index in (0, 2, 4))
+            color = '#{:02x}{:02x}{:02x}'.format(*(
+                round(start + (end - start) * eased_progress)
+                for start, end in zip(self.about_animation_from, target_rgb)
+            ))
+            try:
+                for tag in self.about_star_tags:
+                    self.about_star_label.tag_configure(tag, foreground=color)
+                self.about_animation_step += 1
+                self.about_animation_job = dialog.after(40, animate)
+            except Exception:
+                self.about_animation_job = None
+
+        animate()
+
     @restore_status_line
     @block
     def get_about_dialog(self):
@@ -1970,6 +2042,22 @@ class GuiDialogsMixin:
 
             self.about_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,'',pre_show=self.pre_show,post_close=self.post_close)
             self.about_dialog.geometry_key='about'
+
+            original_pre_show = self.about_dialog.pre_show
+            original_post_close = self.about_dialog.post_close
+
+            def about_pre_show(new_widget):
+                if original_pre_show:
+                    original_pre_show(new_widget=new_widget)
+                self._start_about_animation()
+
+            def about_post_close():
+                self._stop_about_animation()
+                if original_post_close:
+                    original_post_close()
+
+            self.about_dialog.pre_show = about_pre_show
+            self.about_dialog.post_close = about_post_close
 
             frame = LabelFrame(self.about_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False)
             frame.grid(row=0,column=0,sticky='news',padx=4,pady=4)
@@ -1991,6 +2079,7 @@ class GuiDialogsMixin:
                 cursor='arrow',
                 font=('Courier', 10),
             )
+            self.about_dialog.bind_copy_shortcuts(about_label)
             about_label.pack(expand=1,fill='both')
             about_label.insert('1.0',about_text)
             about_label.tag_add('centered','1.0','end')
@@ -2002,6 +2091,9 @@ class GuiDialogsMixin:
                     star_end = about_label.index(f'{star_start}+{len(star_line)} chars')
                     about_label.tag_add(star_line,star_start,star_end)
                     about_label.tag_configure(star_line,foreground='#B87333',font=('Courier',10,'bold'))
+
+            self.about_star_label = about_label
+            self.about_star_tags = (star_request1, star_request2)
 
             try:
                 about_label.configure(font=('Courier', 10))

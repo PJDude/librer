@@ -549,6 +549,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
             sys_exit(1)
 
         style.theme_use(self.active_ttk_theme)
+        self.remove_treeview_layout_border()
         self.bg_color = self.theme_background_color(style)
 
         style_configure = style.configure
@@ -781,12 +782,8 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         add_toolbar_button('import',self.ico_record_import,'Import record ...',self.record_import)
         add_toolbar_button('new_group',self.ico_group_new,'New group ...',self.new_group)
         add_toolbar_button('assign_group',self.ico_group_assign,'Assign record to group ...',self.assign_to_group)
-        Separator(menubar,orient='vertical').pack(side='left',fill='y',padx=4,pady=3)
         add_toolbar_button('find',self.ico_find,'Find ...',self.finder_wrapper_show)
         self.find_toolbar_tooltip(self.find_toolbar_tooltip_default)
-        add_toolbar_button('export',self.ico_record_export,'Export record ...',self.record_export)
-        add_toolbar_button('info',self.ico_info,'Record Info ...',self.record_info)
-        add_toolbar_button('delete',self.ico_record_delete,'Delete record ...',self.delete_action)
 
         # Pack from right to left so the visual order is About, License, Settings.
         add_toolbar_button('settings',self_ico['settings'],'Settings ...',self.settings_show,side='right')

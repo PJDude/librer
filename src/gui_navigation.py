@@ -267,7 +267,6 @@ class GuiNavigationMixin:
         records_available=bool(librer_core.records)
         item=self.tree.focus() if hasattr(self,'tree') else ''
         is_record=bool(item and (self.tree.tag_has(self.RECORD_RAW,item) or self.tree.tag_has(self.RECORD,item))) if item else False
-        is_group=bool(item and self.tree.tag_has(self.GROUP,item)) if item else False
         can_select_record=bool(is_record and self.current_record)
         groups_available=bool(librer_core.groups)
 
@@ -277,9 +276,6 @@ class GuiNavigationMixin:
             'new_group':'normal',
             'assign_group':'normal' if can_select_record and groups_available else 'disabled',
             'find':'normal' if records_available else 'disabled',
-            'export':'normal' if can_select_record else 'disabled',
-            'info':'normal' if can_select_record else 'disabled',
-            'delete':'normal' if can_select_record or (is_group and self.current_group) else 'disabled',
             'about':'normal',
             'license':'normal',
         }

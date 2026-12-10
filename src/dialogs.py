@@ -105,6 +105,19 @@ class GenericDialog:
         self.widget.clipboard_clear()
         self.widget.clipboard_append(what)
 
+    def copy_selection(self,event):
+        try:
+            selection=event.widget.get('sel.first','sel.last')
+        except Exception:
+            return 'break'
+
+        self.clip_copy(selection)
+        return 'break'
+
+    def bind_copy_shortcuts(self,text_widget):
+        for sequence in ('<Control-c>','<Control-Insert>'):
+            text_widget.bind(sequence,self.copy_selection)
+
     def set_mins(self,min_width,min_height):
         self.widget.minsize(min_width, min_height)
 
@@ -394,6 +407,7 @@ class TextDialogInfo(GenericDialog):
 
         self.text = Text(scrolled_text_frame, bg='white',relief='groove',bd=2)
         self.text.grid(row=0, column=0, sticky="nsew")
+        self.bind_copy_shortcuts(self.text)
 
         self.text_vsb = Scrollbar(scrolled_text_frame, command=self.text.yview, orient="vertical")
         self.text_vsb.grid(row=0, column=1, sticky="ns")
