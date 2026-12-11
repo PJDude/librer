@@ -99,13 +99,16 @@ pip install -r requirements.txt
 .\scripts\version.gen.bat
 .\scripts\pyinstaller.run.bat
 ```
-###### Manual running of the Python script:
-```
-pip install -r requirements.txt
+###### Run from source (Linux):
+From the repository root, install the dependencies and generate the icon and
+version files, then launch Librer on a graphical desktop:
+
+```sh
+python3 -m pip install -r requirements.txt
 ./scripts/icons.convert.sh
 ./scripts/version.gen.sh
 
-python3 ./librer.py
+python3 ./src/librer.py
 ```
 
 ## Ideas for future development
