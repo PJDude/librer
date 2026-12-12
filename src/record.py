@@ -49,6 +49,8 @@ from msgpack import unpackb
 from collections import deque
 
 from core import *
+from core_base import CompressionCancelledError
+from core_record import PackCancelledError
 
 sys.stdout.reconfigure(encoding='utf-8')
 
@@ -361,13 +363,29 @@ if __name__ == "__main__":
                                 print_info(f'cde error:{cde}')
 
                         print_func(('stage',2),True)
-                        new_record.pack_data(print_func)
-                        print_func(('stage',3),True)
+                        try:
+                            new_record.pack_data(print_func,cancel_check=lambda:abort_list[0])
+                        except PackCancelledError:
+                            print_func(('info','Packing cancelled'),True)
+                            proper_exit(3)
                         # Required only when reading legacy records; new scans
                         # already have the indexed representation from pack_data().
                         #new_record.filestructure_old2new(new_record.filestructure,new_record.filenames)
                         new_record.parents2children_conv()
-                        new_record.save(print_func,file_path=args.file,compression_level=compression_level)
+                        print_func(('stage',3),True)
+                        try:
+                            new_record.save(
+                                print_func,
+                                file_path=args.file,
+                                compression_level=compression_level,
+                                cancel_check=lambda:abort_list[0],
+                            )
+                        except CompressionCancelledError:
+                            print_func(('info','Compression cancelled'),True)
+                            proper_exit(3)
+                        except Exception as save_error:
+                            print_func(('error',f'record compression failed: {save_error}'),True)
+                            proper_exit(2)
                         print_func(('stage',4),True)
 
         #####################################################################

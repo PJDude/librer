@@ -28,6 +28,11 @@
 
 from core_base import *
 
+
+class PackCancelledError(RuntimeError):
+    """Raised when record packing is cooperatively cancelled."""
+
+
 class LibrerRecord:
     def __init__(self,label=None,scan_path=None):
         self.header = Header(label,scan_path)
@@ -149,7 +154,7 @@ class LibrerRecord:
             print(f'file:{self.file_path}, ERROR loading record info header:{exc}')
             return False
 
-    def save(self,print_func,file_path=None,compression_level=9):
+    def save(self,print_func,file_path=None,compression_level=9,progress_callback=None,cancel_check=None):
         self_header = self.header
         if not self.load_header_info():
             raise ValueError(f'cannot load detailed header information from {self.file_path}')
@@ -164,9 +169,37 @@ class LibrerRecord:
 
         self_header.compression_level = compression_level
         self_header.data_format_version = DATA_FORMAT_VERSION
+        record_compressor=make_zstd_compressor(compression_level)
 
         def compress_with_header_update_wrapp(zip_file_par,data,datalabel=None,write_raw=False):
-            compress_with_header_update(self_header,data,compression_level,datalabel,zip_file_par,write_raw)
+            progress_report=(
+                (lambda current_input,total_input,complete: report_compression(
+                    datalabel,current_input,total_input,complete
+                ))
+                if datalabel else None
+            )
+            compress_with_header_update(
+                self_header,data,compression_level,datalabel,zip_file_par,write_raw,
+                progress_callback=progress_report,
+                compressor=record_compressor,
+                cancel_check=cancel_check,
+            )
+
+        def report_serialization(component_name):
+            message=f'Serializing {component_name} ...'
+            print_func(('info',message),True)
+            if progress_callback:
+                progress_callback(message)
+
+        def report_compression(component_name,current_input,total_input,complete):
+            percent=(current_input*100/total_input) if total_input else (100 if complete else 0)
+            message=(
+                f'Compressing {component_name}\n'
+                f'{bytes_to_str(current_input)} / {bytes_to_str(total_input)} ({percent:.1f}%)'
+            )
+            print_func(('info',message),True)
+            if progress_callback:
+                progress_callback(message)
 
         # Diagnostic archives can be large and require extra compression time.
         # Set LIBRER_SAVE_DIAGNOSTIC_ARCHIVES to 1/true/yes/on to create them.
@@ -194,32 +227,43 @@ class LibrerRecord:
 
             #    compress_with_header_update_wrapp(zip_file,self_header.__dict__)
 
-        for raw in ((False, True) if save_diagnostic_archives else (False,)):
-            with ZipFile(file_path+ ('.raw.zip' if raw else ''), "w") as zip_file:
-                filesystem_data=filesystem_data_without_root({
-                    component_name:getattr(self,attribute_name)
-                    for component_name,attribute_name in record_data_components
-                })
-                for component_name,_attribute_name in record_filesystem_components:
-                    compress_with_header_update_wrapp(zip_file,filesystem_data[component_name],component_name,raw)
+        try:
+            for raw in ((False, True) if save_diagnostic_archives else (False,)):
+                with ZipFile(file_path+ ('.raw.zip' if raw else ''), "w") as zip_file:
+                    filesystem_data=filesystem_data_without_root({
+                        component_name:getattr(self,attribute_name)
+                        for component_name,attribute_name in record_data_components
+                    })
+                    for component_name,_attribute_name in record_filesystem_components:
+                        report_serialization(component_name)
+                        compress_with_header_update_wrapp(zip_file,filesystem_data[component_name],component_name,raw)
 
-                if self.customdata:
-                    compress_with_header_update_wrapp(zip_file,filesystem_data['cd_indexes'],'cd_indexes',raw)
-                else:
-                    self_header.compression_time.pop('cd_indexes',None)
+                    if self.customdata:
+                        report_serialization('cd_indexes')
+                        compress_with_header_update_wrapp(zip_file,filesystem_data['cd_indexes'],'cd_indexes',raw)
+                    else:
+                        self_header.compression_time.pop('cd_indexes',None)
 
-                #compress_with_header_update_wrapp(zip_file,self.fs_names_indexes,'fs_names_indexes',raw)
-                #compress_with_header_update_wrapp(zip_file,filenames,'filenames',raw)
+                    #compress_with_header_update_wrapp(zip_file,self.fs_names_indexes,'fs_names_indexes',raw)
+                    #compress_with_header_update_wrapp(zip_file,filenames,'filenames',raw)
 
-                if self.customdata:
-                    compress_with_header_update_wrapp(zip_file,self.customdata,'cd',raw)
-                else:
-                    self_header.compression_time['cd']=0
+                    if self.customdata:
+                        report_serialization('cd')
+                        compress_with_header_update_wrapp(zip_file,self.customdata,'cd',raw)
+                    else:
+                        self_header.compression_time['cd']=0
 
-                if raw:
-                    write_record_headers(zip_file,self_header,diagnostic_json=True)
-                else:
-                    write_record_headers(zip_file,self_header)
+                    if raw:
+                        write_record_headers(zip_file,self_header,diagnostic_json=True)
+                    else:
+                        write_record_headers(zip_file,self_header)
+        except Exception:
+            for cancelled_path in (file_path,file_path+'.raw.zip'):
+                try:
+                    os_remove(cancelled_path)
+                except OSError:
+                    pass
+            raise
         ############################################
 
         #self.filenames,self.filestructure = self.filestructure_new2old_data()
@@ -892,59 +936,130 @@ class LibrerRecord:
         return tuple(sorted(sub_list,key = lambda x : x[1:4]))
     #############################################################
 
-    def pack_data(self,results_queue_put):
+    def pack_data(self,results_queue_put,batch_size=RECORD_PACK_BATCH_SIZE,cancel_check=None):
         if getattr(self,'_scan_packed',False):
             return
+
+        batch_size=max(1,int(batch_size))
+        is_cancelled=cancel_check or (lambda: self.abort_action)
+
+        def check_cancelled():
+            if is_cancelled():
+                raise PackCancelledError('record packing was cancelled')
+
+        def iter_batches(length):
+            for start in range(0,length,batch_size):
+                check_cancelled()
+                yield range(start,min(start+batch_size,length))
+
+        def report_progress(message):
+            results_queue_put(('info',message))
 
         LUT_encode_loc=LUT_encode
         self_header=self.header
         # Apply CDE results to their existing nodes, then sort sibling indices
         # with the same code/size/time key used by the former tuple converter.
         children_by_parent=defaultdict(list)
-        for index,parent_index in enumerate(self.fs_parents):
-            if parent_index>=0:
-                children_by_parent[parent_index].append(index)
+        report_progress('Building filesystem parent index ...')
+        for batch in iter_batches(len(self.fs_parents)):
+            for index in batch:
+                parent_index=self.fs_parents[index]
+                if parent_index>=0:
+                    children_by_parent[parent_index].append(index)
 
-        for index in range(1,len(self.fs_names)):
-            try:
-                is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=LUT_decode[self.fs_codes[index]]
-                info_dict=self.scan_cd_info.get(index,{})
-                has_cd=CD_OK_ID in info_dict
-                cd_ok=bool(info_dict.get(CD_OK_ID,False))
-                cd_aborted=bool(info_dict.get(CD_ABORTED_ID,False))
-                cd_empty=bool(info_dict.get(CD_EMPTY_ID,False))
-                cd_index=info_dict.get(CD_INDEX_ID) if has_cd else None
-                if cd_index is None:
-                    self.cd_indexes.pop(index,None)
-                else:
-                    self.cd_indexes[index]=cd_index
-                self.fs_codes[index]=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2)]
-            except Exception as e:
-                results_queue_put(f'pack_data error:{e}')
+        if self.fs_names:
+            root_bits=list(LUT_decode[self.fs_codes[0]])
+            root_bits[5]=bool(children_by_parent.get(0))
+            self.fs_codes[0]=LUT_encode_loc[tuple(root_bits)]
 
+        report_progress('Merging custom data indexes and filesystem flags ...')
+        for batch in iter_batches(max(0,len(self.fs_names)-1)):
+            for index in batch:
+                index+=1
+                try:
+                    is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=LUT_decode[self.fs_codes[index]]
+                    has_files=bool(children_by_parent.get(index))
+                    info_dict=self.scan_cd_info.get(index,{})
+                    has_cd=CD_OK_ID in info_dict
+                    cd_ok=bool(info_dict.get(CD_OK_ID,False))
+                    cd_aborted=bool(info_dict.get(CD_ABORTED_ID,False))
+                    cd_empty=bool(info_dict.get(CD_EMPTY_ID,False))
+                    cd_index=info_dict.get(CD_INDEX_ID) if has_cd else None
+                    if cd_index is None:
+                        self.cd_indexes.pop(index,None)
+                    else:
+                        self.cd_indexes[index]=cd_index
+                    self.fs_codes[index]=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2)]
+                except Exception as e:
+                    results_queue_put(f'pack_data error:{e}')
+
+        report_progress('Sorting entries by code, size, and time ...')
+        sort_key=lambda index:(self.fs_codes[index],self.fs_sizes[index],self.fs_times[index])
         for children in children_by_parent.values():
-            children.sort(key=lambda index:(self.fs_codes[index],self.fs_sizes[index],self.fs_times[index]))
+            check_cancelled()
+            children.sort(key=sort_key)
 
         order=[0] if self.fs_names else []
         stack=[0] if self.fs_names else []
+        order_total=max(0,len(self.fs_names)-1)
+        order_count_width=max(12,len(str(order_total)))
+        order_last_report=perf_counter()
+        order_progress=f'{len(order)-1:>{order_count_width}}/{order_total:>{order_count_width}}'
+        report_progress(f'Ordering directory entries: {order_progress} ...')
         while stack:
+            check_cancelled()
             parent_index=stack.pop()
             children=children_by_parent.get(parent_index,())
             order.extend(children)
+            now=perf_counter()
+            if now-order_last_report>=0.5:
+                order_last_report=now
+                order_progress=f'{len(order)-1:>{order_count_width}}/{order_total:>{order_count_width}}'
+                report_progress(f'Ordering directory entries: {order_progress} ...')
             subfolders=[index for index in children if children_by_parent.get(index)]
             stack.extend(reversed(subfolders))
+            now=perf_counter()
+            if now-order_last_report>=0.5:
+                order_last_report=now
+                order_progress=f'{len(order)-1:>{order_count_width}}/{order_total:>{order_count_width}}'
+                report_progress(f'Ordering directory entries: {order_progress} ...')
 
         if len(order)!=len(self.fs_names):
             results_queue_put(f'pack_data error:unreachable nodes {len(self.fs_names)-len(order)}')
             return
 
-        old_to_new={old_index:new_index for new_index,old_index in enumerate(order)}
-        self.fs_names=tuple(self.fs_names[index] for index in order)
-        self.fs_codes=tuple(self.fs_codes[index] for index in order)
-        self.fs_sizes=tuple(self.fs_sizes[index] for index in order)
-        self.fs_times=tuple(self.fs_times[index] for index in order)
-        self.cd_indexes={old_to_new[index]:cd_index for index,cd_index in self.cd_indexes.items()}
-        self.fs_parents=tuple(-1 if self.fs_parents[index]<0 else old_to_new[self.fs_parents[index]] for index in order)
+        report_progress('Reindexing filesystem names, codes, sizes, times, and parents ...')
+        old_to_new={}
+        for batch in iter_batches(len(order)):
+            for new_index in batch:
+                old_to_new[order[new_index]]=new_index
+        packed_names=[]
+        packed_codes=[]
+        packed_sizes=[]
+        packed_times=[]
+        packed_parents=[]
+        for batch in iter_batches(len(order)):
+            for new_index in batch:
+                old_index=order[new_index]
+                packed_names.append(self.fs_names[old_index])
+                packed_codes.append(self.fs_codes[old_index])
+                packed_sizes.append(self.fs_sizes[old_index])
+                packed_times.append(self.fs_times[old_index])
+                parent_index=self.fs_parents[old_index]
+                packed_parents.append(-1 if parent_index<0 else old_to_new[parent_index])
+        check_cancelled()
+        self.fs_names=tuple(packed_names)
+        self.fs_codes=tuple(packed_codes)
+        self.fs_sizes=tuple(packed_sizes)
+        self.fs_times=tuple(packed_times)
+        packed_cd_indexes={}
+        report_progress('Reindexing custom data references ...')
+        for n,(old_index,cd_index) in enumerate(self.cd_indexes.items()):
+            if n%batch_size==0:
+                check_cancelled()
+            packed_cd_indexes[old_to_new[old_index]]=cd_index
+        self.cd_indexes=packed_cd_indexes
+        self.fs_parents=tuple(packed_parents)
 
         # New records use the indexed fields; retain an empty legacy member for
         # the temporary archive written by save().
@@ -1047,6 +1162,18 @@ class LibrerRecord:
 
         for index,parent_index in enumerate(self.fs_parents):
             fs_children[parent_index].append(index)
+
+        # The table uses has_files to decide whether to expand a directory.
+        # Rebuild that bit from the authoritative parent index so records with
+        # stale flags still show their children when opened.
+        fs_codes=list(self.fs_codes)
+        for index,code in enumerate(fs_codes):
+            code_bits=list(LUT_decode[code])
+            has_children=bool(fs_children.get(index))
+            if code_bits[5]!=has_children:
+                code_bits[5]=has_children
+                fs_codes[index]=LUT_encode[tuple(code_bits)]
+        self.fs_codes=tuple(fs_codes)
 
         self.fs_children={}
 

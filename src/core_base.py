@@ -34,10 +34,11 @@ from subprocess import Popen, STDOUT,DEVNULL,PIPE, run as subprocess_run
 from time import sleep, perf_counter,time,strftime,localtime,mktime
 from threading import Thread
 from stat import FILE_ATTRIBUTE_HIDDEN as stat_FILE_ATTRIBUTE_HIDDEN
-from os import cpu_count,scandir,stat,sep,name as os_name,remove as os_remove,rename,environ
-from os.path import abspath,normpath,basename,dirname,join as path_join
+from os import cpu_count,scandir,stat,sep,name as os_name,remove as os_remove,replace as os_replace,environ
+from os.path import abspath,normpath,basename,dirname,exists as path_exists,join as path_join
 
 from zipfile import ZipFile
+from io import BytesIO
 from platform import system as platform_system,release as platform_release,node as platform_node
 from re import search as re_search,compile as re_compile, sub as re_sub
 import sys
@@ -49,7 +50,7 @@ from pickle import loads
 from msgpack import packb, unpackb
 
 from fnmatch import fnmatch
-from zstandard import ZstdCompressor,ZstdDecompressor,train_dictionary
+from zstandard import ZstdCompressor,ZstdCompressionParameters,ZstdDecompressor,train_dictionary
 from pympler.asizeof import asizeof
 from send2trash import send2trash as send2trash_delete
 from unicodedata import normalize, combining
@@ -68,6 +69,57 @@ DATA_FORMAT_VERSION_PREVIOUS_LAYOUT='0023'
 DATA_FORMAT_VERSION='0024'
 DATA_FORMAT_VERSION_CURRENT_LAYOUT=(DATA_FORMAT_VERSION_OLDER,DATA_FORMAT_VERSION_PREVIOUS,DATA_FORMAT_VERSION_PREVIOUS_LAYOUT,DATA_FORMAT_VERSION)
 ZSTD_MAX_COMPRESSION_LEVEL=22
+ZSTD_COMPRESSION_JOB_SIZE=2*1024*1024
+ZSTD_COMPRESSION_PROGRESS_SIZE=1024*1024
+RECORD_PACK_BATCH_SIZE=65536
+
+
+class CompressionCancelledError(RuntimeError):
+    """Raised when record compression is cooperatively cancelled."""
+
+
+def make_zstd_compressor(level,threads=-1):
+    compression_params=ZstdCompressionParameters.from_level(
+        level,
+        threads=threads,
+        job_size=ZSTD_COMPRESSION_JOB_SIZE,
+    )
+    return ZstdCompressor(compression_params=compression_params)
+
+
+def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None):
+    """Compress one frame and report how much input has been submitted."""
+    data_size=len(data)
+    data_view=memoryview(data)
+    output=BytesIO()
+    if progress_callback:
+        progress_callback(0,data_size,False)
+    cancelled=False
+    try:
+        with compressor.stream_writer(
+            output,
+            size=data_size,
+            write_size=ZSTD_COMPRESSION_PROGRESS_SIZE,
+            closefd=False,
+        ) as stream:
+            for start in range(0,data_size,ZSTD_COMPRESSION_JOB_SIZE):
+                end=min(start+ZSTD_COMPRESSION_JOB_SIZE,data_size)
+                stream.write(data_view[start:end])
+                if cancel_check and cancel_check():
+                    cancelled=True
+                    break
+                if progress_callback and end<data_size:
+                    progress_callback(end,data_size,False)
+    except Exception:
+        if cancel_check and cancel_check():
+            cancelled=True
+        else:
+            raise
+    if cancelled:
+        raise CompressionCancelledError('record compression was cancelled')
+    if progress_callback:
+        progress_callback(data_size,data_size,True)
+    return output.getvalue()
 
 REPOS_INFO_FILE_OLD="repo.dat"
 REPOS_INFO_FILE="librer_rep.dat"
@@ -128,7 +180,7 @@ def send_signal(subproc,temp_dir,kind=0):
         with open(temp_signal_file,'w') as tsf:
             tsf.write(str(kind))
 
-        rename(temp_signal_file, signal_file)
+        os_replace(temp_signal_file, signal_file)
 
     except Exception as se:
         print(f'subprocess signal error: {se}')
@@ -148,7 +200,7 @@ def kill_subprocess( subproc,print_func=lambda x,force=None : print(x) ):
     except Exception as ke:
         print_func( ('error',f'kill_subprocess error: {ke}'),True )
 
-def compress_with_header_update(header,data,compression,datalabel,zip_file,write_raw=False):
+def compress_with_header_update(header,data,compression,datalabel,zip_file,write_raw=False,progress_callback=None,compressor=None,cancel_check=None):
     try:
         filelabel=datalabel if datalabel else "HEADER"
         tablabel=datalabel if datalabel else "header"
@@ -159,7 +211,12 @@ def compress_with_header_update(header,data,compression,datalabel,zip_file,write
 
         t0 = perf_counter()
         data_ser_mp = packb(data_to_pack)
-        data_ser_compr = ZstdCompressor(level=compression,threads=-1).compress(data_ser_mp) if datalabel else data_ser_mp
+        data_ser_compr = compress_zstd_data(
+            compressor or make_zstd_compressor(compression),
+            data_ser_mp,
+            progress_callback if datalabel else None,
+            cancel_check if datalabel else None,
+        ) if datalabel else data_ser_mp
         t1 = perf_counter()
         tdiff=t1-t0
 
@@ -179,6 +236,8 @@ def compress_with_header_update(header,data,compression,datalabel,zip_file,write
         else:
             zip_file.writestr(filelabel,data_ser_compr)
 
+    except CompressionCancelledError:
+        raise
     except Exception as cwhue:
         raise RuntimeError(f'compression/write failed for {filelabel}: {cwhue}') from cwhue
 
@@ -312,7 +371,7 @@ def normalize_header_component_names(header):
             for old_name in old_names:
                 compression_time.pop(old_name,None)
 
-def copy_current_record_components(source_zip,target_zip,header):
+def copy_current_record_components(source_zip,target_zip,header,progress_callback=None,cancel_check=None):
     normalize_header_component_names(header)
     header.compression_time.setdefault('cd_indexes',0)
     header.compression_time.setdefault('cd',0)
@@ -329,22 +388,51 @@ def copy_current_record_components(source_zip,target_zip,header):
         strict_map_key=False,
     ) if index_component else {}
     filesystem_data=filesystem_data_without_root(filesystem_data)
+    compressor=make_zstd_compressor(header.compression_level)
+
+    def report_compression(component_name,current_input,total_input,complete):
+        percent=(current_input*100/total_input) if total_input else (100 if complete else 0)
+        progress_callback(
+            f'Compressing {component_name}\n'
+            f'{bytes_to_str(current_input)} / {bytes_to_str(total_input)} ({percent:.1f}%)'
+        )
+
     for component_name,_attribute_name in record_filesystem_components:
+        if progress_callback:
+            progress_callback(f'Serializing {component_name} ...')
         start_time=perf_counter()
         serialized=packb(filesystem_data[component_name])
-        compressed=ZstdCompressor(level=header.compression_level,threads=-1).compress(serialized)
+        compressed=compress_zstd_data(
+            compressor,
+            serialized,
+            (lambda current_input,total_input,complete: report_compression(
+                component_name,current_input,total_input,complete
+            )) if progress_callback else None,
+            cancel_check,
+        )
         target_zip.writestr(component_name,compressed)
         header.compression_time[component_name]=perf_counter()-start_time
 
     cd_component=record_component_name(source_zip,'cd')
     if header.items_cd:
+        if progress_callback:
+            progress_callback('Serializing cd_indexes ...')
         start_time=perf_counter()
         serialized=packb(filesystem_data['cd_indexes'])
-        compressed=ZstdCompressor(level=header.compression_level,threads=-1).compress(serialized)
+        compressed=compress_zstd_data(
+            compressor,
+            serialized,
+            (lambda current_input,total_input,complete: report_compression(
+                'cd_indexes',current_input,total_input,complete
+            )) if progress_callback else None,
+            cancel_check,
+        )
         target_zip.writestr('cd_indexes',compressed)
         header.compression_time['cd_indexes']=perf_counter()-start_time
         if not cd_component:
             raise KeyError('record custom data component is missing')
+        if progress_callback:
+            progress_callback('Copying custom data ...')
         target_zip.writestr('cd',source_zip.read(cd_component))
     else:
         header.compression_time.pop('cd_indexes',None)

@@ -90,7 +90,7 @@ class LibrerCoreImportMixin:
             #return res
             res_list[0]= res
 
-    def import_records_vvv(self,compression_level,postfix,import_filename,volumename,volumeset,info,update_callback,group=None):
+    def import_records_vvv(self,compression_level,postfix,import_filename,volumename,volumeset,info,update_callback,group=None,progress_callback=None):
         print('import_records_vvv',postfix,import_filename,volumename)
 
         import_res=[]
@@ -130,7 +130,7 @@ class LibrerCoreImportMixin:
 
         new_file_path = sep.join([self.db_dir,f'vvv.{int(time())}.{postfix}{safe_filename(volumename)}.dat'])
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 
@@ -153,7 +153,7 @@ class LibrerCoreImportMixin:
 
         return None
 
-    def import_records_caf_do(self,compression_level,postfix,label, caf_names_dict,update_callback,filenames_set,caf_info,group=None):
+    def import_records_caf_do(self,compression_level,postfix,label, caf_names_dict,update_callback,filenames_set,caf_info,group=None,progress_callback=None):
         import_res=[]
         new_record = self.create()
 
@@ -181,7 +181,7 @@ class LibrerCoreImportMixin:
 
         new_file_path = sep.join([self.db_dir,f'caf.{int(time())}.{postfix}{label_filename}.dat'])
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 
@@ -204,7 +204,7 @@ class LibrerCoreImportMixin:
 
         return None
 
-    def import_records_caf_do_multi(self,compression_level,label,caf_names_dict_dict,update_callback,filenames_set,caf_info,group=None):
+    def import_records_caf_do_multi(self,compression_level,label,caf_names_dict_dict,update_callback,filenames_set,caf_info,group=None,progress_callback=None):
         import_res=[]
         new_record = self.create()
 
@@ -232,7 +232,7 @@ class LibrerCoreImportMixin:
 
         new_file_path = sep.join([self.db_dir,f'caf.{int(time())}{label_filename}.dat'])
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 
@@ -255,7 +255,7 @@ class LibrerCoreImportMixin:
 
         return None
 
-    def import_records_wii_do(self,compression_level,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,update_callback,group=None):
+    def import_records_wii_do(self,compression_level,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,update_callback,group=None,progress_callback=None):
         import_res=[]
 
         new_record = self.create()
@@ -306,7 +306,7 @@ class LibrerCoreImportMixin:
 
         new_file_path = sep.join([self.db_dir,f'wii.{int(time())}.{postfix}{label_filename}.dat'])
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level)
+        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 
@@ -371,8 +371,19 @@ class LibrerCoreImportMixin:
                         temp_new_header.data_format_version=DATA_FORMAT_VERSION
                         temp_new_header.history_stack.append((IMPORT_CODE,int(time()),import_file))
 
+                        report_component_progress=(
+                            (lambda stage: progress_callback(import_index+1,import_total,record_name,stage))
+                            if progress_callback else None
+                        )
+
                         with ZipFile(new_file_path, "w") as zip_file:
-                            copy_current_record_components(src_zip_file,zip_file,temp_new_header)
+                            copy_current_record_components(
+                                src_zip_file,
+                                zip_file,
+                                temp_new_header,
+                                report_component_progress,
+                                cancel_check=lambda:self.abort_action,
+                            )
 
                             write_record_headers(zip_file,temp_new_header)
 
@@ -399,7 +410,17 @@ class LibrerCoreImportMixin:
                         legacy_record.header.history_stack.append((IMPORT_CODE,int(time()),import_file))
                         if progress_callback:
                             progress_callback(import_index+1,import_total,record_name,'Compressing converted record')
-                        legacy_record.save(print,file_path=new_file_path,compression_level=compression_level)
+                        report_component_progress=(
+                            (lambda stage: progress_callback(import_index+1,import_total,record_name,stage))
+                            if progress_callback else None
+                        )
+                        legacy_record.save(
+                            print,
+                            file_path=new_file_path,
+                            compression_level=compression_level,
+                            progress_callback=report_component_progress,
+                            cancel_check=lambda:self.abort_action,
+                        )
                     finally:
                         self.records.discard(legacy_record)
 
@@ -417,6 +438,14 @@ class LibrerCoreImportMixin:
 
                     update_callback(new_record)
 
+            except CompressionCancelledError:
+                self.log.info(f'import of {import_file} cancelled during compression')
+                if new_file_path and path_exists(new_file_path):
+                    try:
+                        os_remove(new_file_path)
+                    except OSError:
+                        pass
+                break
             except Exception as ex_in:
                 message = f"import of '{import_file}' error : {ex_in}"
                 self.log.error(message)

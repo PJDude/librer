@@ -31,6 +31,63 @@ from librer import *
 from gui_decorators import block, block_and_log, key_press_guard, logwrapper, restore_status_line
 
 class GuiImportActionsMixin:
+    def format_progress_message(self,message):
+        if message in (
+            'Copying current-format record',
+            'Loading record for conversion',
+            'Decompressing filesystem',
+            'Decompressing custom data',
+            'Compressing converted record',
+            'Adding record to repository',
+        ):
+            return STR(message)
+        if message.startswith(('Serializing ','Compressing ')):
+            action,component_info=message.split(' ',1)
+            size_suffix=''
+            if '\n' in component_info:
+                component_name,progress=component_info.split('\n',1)
+                size_suffix=f'\n{progress}'
+            elif ' — ' in component_info:
+                component_name,size=component_info.split(' — ',1)
+                size_suffix=f' — {size}'
+            else:
+                component_name=component_info.removesuffix(' ...')
+                size_suffix=' ...'
+            component_name={
+                'names':'record names',
+                'codes':'file types and flags',
+                'sizes':'file sizes',
+                'mtimes':'modification times',
+                'parents':'parent links',
+                'cd_indexes':'custom data indexes',
+                'cd':'custom data',
+            }.get(component_name,component_name)
+            return f'{STR(action)} {STR(component_name)}{size_suffix}'
+        elif message.startswith('Copying '):
+            component_name=message[len('Copying '):].removesuffix(' ...')
+            return f'{STR("Copying")} {STR(component_name)} ...'
+        progress_labels=(
+            'Ordering directory entries',
+            'Building filesystem parent index',
+            'Merging custom data indexes and filesystem flags',
+            'Sorting entries by code, size, and time',
+            'Reindexing filesystem names, codes, sizes, times, and parents',
+            'Reindexing custom data references',
+        )
+        for label in progress_labels:
+            if message.startswith(label):
+                return STR(label)+message[len(label):]
+        return STR(message)
+
+    def format_import_progress_message(self,message):
+        formatted=self.format_progress_message(message)
+        return ' — '.join(line.strip() for line in formatted.splitlines() if line.strip())
+
+    def show_import_compression_progress(self,message):
+        message=self.format_import_progress_message(message)
+        self.status(message)
+        self.main.update_idletasks()
+
     def show_older_format_notice(self, message):
         dialog = self.get_info_dialog_on_main()
         previous_label_style = {
@@ -368,7 +425,7 @@ class GuiImportActionsMixin:
 
                 for volumename,volumeset in data.items():
                     try:
-                        sub_res = librer_core.import_records_vvv(compression_level,postfix,label,volumename,volumeset,info,self.single_record_show,group)
+                        sub_res = librer_core.import_records_vvv(compression_level,postfix,label,volumename,volumeset,info,self.single_record_show,group,progress_callback=self.show_import_compression_progress)
                     except Exception as e1x:
                         print('e1x:',e1x)
 
@@ -480,7 +537,7 @@ class GuiImportActionsMixin:
                         label=path_splitext(basename(filename))[0]
 
                         postfix_str = ('00' + str(postfix))[-3:]
-                        sub_res = librer_core.import_records_caf_do(compression_level,postfix_str,label,caf_names_dict,self.single_record_show,filenames_set,caf_info,group)
+                        sub_res = librer_core.import_records_caf_do(compression_level,postfix_str,label,caf_names_dict,self.single_record_show,filenames_set,caf_info,group,progress_callback=self.show_import_compression_progress)
                         postfix+=1
 
                     self.find_clear()
@@ -512,7 +569,7 @@ class GuiImportActionsMixin:
 
                     caf_info_str_main=get_nice_table(caf_info)
                     caf_info_str="================ Multiple Cathy database import ================\n" + caf_info_str_main[0] + "\n\n" + '\n'.join(caf_info_str_main[1:])
-                    sub_res = librer_core.import_records_caf_do_multi(compression_level,label,caf_names_dict_dict,self.single_record_show,filenames_set_multi,caf_info_str,group)
+                    sub_res = librer_core.import_records_caf_do_multi(compression_level,label,caf_names_dict_dict,self.single_record_show,filenames_set_multi,caf_info_str,group,progress_callback=self.show_import_compression_progress)
     def wii_import_to_local(self):
         self.wii_import_dialog_do_it=True
         self.wii_import_dialog.hide(True)
@@ -610,7 +667,7 @@ class GuiImportActionsMixin:
                             label = disk_name
                             postfix_str = ('00' + str(postfix))[-3:]
 
-                            sub_res = librer_core.import_records_wii_do(compression_level,postfix_str,label,quant_files,quant_folders,filenames_set_per_disk[disk_name],wii_path_tuple_to_data_curr,wii_paths_dict_per_disk[disk_name],cd_set_per_disk[disk_name],self.single_record_show,group)
+                            sub_res = librer_core.import_records_wii_do(compression_level,postfix_str,label,quant_files,quant_folders,filenames_set_per_disk[disk_name],wii_path_tuple_to_data_curr,wii_paths_dict_per_disk[disk_name],cd_set_per_disk[disk_name],self.single_record_show,group,progress_callback=self.show_import_compression_progress)
                             postfix+=1
                             if sub_res:
                                 res.append(sub_res)
@@ -628,7 +685,7 @@ class GuiImportActionsMixin:
                         label = self.wii_import_label_var.get()
                         self.status(f'importing {label} ... ')
 
-                        res = librer_core.import_records_wii_do(compression_level,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,self.single_record_show,group)
+                        res = librer_core.import_records_wii_do(compression_level,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,self.single_record_show,group,progress_callback=self.show_import_compression_progress)
 
                         if res:
                             self.info_dialog_on_main.show(STR('Where Is It? Import failed'),res)
@@ -708,10 +765,11 @@ class GuiImportActionsMixin:
 
                     if event_type == 'progress':
                         current, total, record_name, stage = event_data
-                        self.status(f'{STR("Importing records")}: {fnumber(current)}/{fnumber(total)} | {record_name} | {STR(stage)}')
+                        display_stage=self.format_import_progress_message(stage)
+                        self.status(f'{STR("Importing records")}: {fnumber(current)}/{fnumber(total)} | {record_name} | {display_stage}')
                         dialog.update_lab_text(0, f'{fnumber(current)}/{fnumber(total)}')
                         dialog.update_lab_text(1, record_name)
-                        dialog.update_lab_text(3, STR(stage))
+                        dialog.update_lab_text(3, display_stage)
                     else:
                         self.single_record_show(event_data)
             finally:

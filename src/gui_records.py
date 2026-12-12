@@ -33,7 +33,19 @@ class GuiRecordsMixin:
         gc_disable()
         gc_collect()
 
-        group = self.scan_dialog_group
+        # Resolve the target from the current tree context when the user
+        # starts the scan. The dialog's saved value may be stale if selection
+        # changed while the scan dialog was open.
+        focused_item=self.tree.focus()
+        if focused_item and self.tree.tag_has(self.GROUP,focused_item):
+            group_values=self.tree.item(focused_item,'values')
+            group=group_values[0] if group_values else self.current_group
+        elif self.current_record:
+            group=librer_core.get_record_group(self.current_record)
+        elif self.current_group:
+            group=self.current_group
+        else:
+            group=self.scan_dialog_group
 
         path_to_scan_from_entry = str(abspath(self.path_to_scan_entry_var.get()))
 
@@ -58,6 +70,12 @@ class GuiRecordsMixin:
                 self.scan_dialog_hide_wrapper()
 
                 if self.new_created_record:
+                    if group and librer_core.get_record_group(self.new_created_record)!=group:
+                        assign_error=librer_core.assign_new_group(self.new_created_record,group)
+                        if assign_error:
+                            l_error(f'cannot assign created record to group {group!r}: {assign_error}')
+                            self.info_dialog_on_main.show(STR('Group assignment failed'),assign_error)
+
                     self.single_record_show(self.new_created_record)
 
                     if old_records_to_remove:
@@ -367,6 +385,28 @@ class GuiRecordsMixin:
                         self_progress_dialog_on_scan_lab_r1_config(text=f'{local_bytes_to_str(librer_core.stdout_files_cde_size)} / {local_bytes_to_str(librer_core.stdout_files_cde_size_sum)}')
                         self_progress_dialog_on_scan_lab_r2_config(text=f'{fnumber(files_q)} / {fnumber(librer_core.stdout_files_cde_quant_sum)}')
 
+                    elif librer_core.stage==2: #packing stage
+                        if not switch_done:
+                            self_progress_dialog_on_scan.widget.title(STR('Creating new data record (packing)'))
+                            switch_done=True
+                        change3 = False
+                        change4 = False
+                        self_progress_dialog_on_scan.abort_button.configure(state='normal')
+                        self_progress_dialog_on_scan.abort_single_button.configure(state='disabled')
+                        info_line=self.format_progress_message(librer_core.stdout_info_line_current)
+                        change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
+
+                    elif librer_core.stage==3: #compression stage
+                        if not switch_done:
+                            self_progress_dialog_on_scan.widget.title(STR('Creating new data record (compression)'))
+                            switch_done=True
+                        change3 = False
+                        change4 = False
+                        self_progress_dialog_on_scan.abort_button.configure(state='disabled')
+                        self_progress_dialog_on_scan.abort_single_button.configure(state='disabled')
+                        info_line=self.format_progress_message(librer_core.stdout_info_line_current)
+                        change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
+
                     else:
                         change3 = False
                         change4 = False
@@ -389,7 +429,9 @@ class GuiRecordsMixin:
                             self_progress_dialog_on_scan_update_lab_text(0,'')
                     else :
                         if now>time_to_show_busy_sign:
-                            if len(librer_core.stdout_info_line_current)>50:
+                            if librer_core.stage in (2,3):
+                                change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
+                            elif len(librer_core.stdout_info_line_current)>50:
                                 change0 = self_progress_dialog_on_scan_update_lab_text(0,f'...{librer_core.stdout_info_line_current[-50:]}')
                             else:
                                 change0 = self_progress_dialog_on_scan_update_lab_text(0,librer_core.stdout_info_line_current)

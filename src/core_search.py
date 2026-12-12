@@ -83,6 +83,9 @@ class LibrerCoreSearchMixin:
                 if line := subprocess_stdout_readline():
                     line_strip = line.strip()
 
+                    if not line_strip:
+                        continue
+
                     self_log_info(f'rec:{line_strip}')
                     try:
                         if line_strip[0]!='#':
@@ -130,6 +133,8 @@ class LibrerCoreSearchMixin:
                             #if line_strip:
                             #    self_log_info(f'rec#:{line_strip}')
                             info_semi_list[0]=line_strip
+                    except ValueError:
+                        self_log_info(f'rec non-JSON output: {line_strip}')
                     except Exception as e:
                         info_semi_list[0]=f'threaded_run work error create_new_record:\'{e}\' line:{line_strip}'
                         self_log_info(f'threaded_run work error create_new_record:\'{e}\' line:{line_strip}')
@@ -146,6 +151,8 @@ class LibrerCoreSearchMixin:
         job = Thread(target=lambda : threaded_run(command,info_semi_list,processes_semi_list),daemon=True)
         job.start()
         job_is_alive = job.is_alive
+        abort_started_at=None
+        abort_forced=False
 
         ###########################################
         while job_is_alive():
@@ -153,10 +160,20 @@ class LibrerCoreSearchMixin:
             if subprocess:
                 if self.abort_action:
                     send_signal(subprocess,temp_dir,0)
+                    abort_started_at=perf_counter()
                     self.abort_action=False
                 if self.abort_action_single:
                     send_signal(subprocess,temp_dir,1)
                     self.abort_action_single=False
+                if (
+                    abort_started_at is not None
+                    and perf_counter()-abort_started_at>=5
+                    and subprocess.poll() is None
+                ):
+                    self_log_info('compression abort did not finish in time; stopping record subprocess')
+                    kill_subprocess(subprocess,lambda message,force=None:self_log_info(message))
+                    abort_forced=True
+                    abort_started_at=None
             sleep(0.1)
 
         job.join()
@@ -164,6 +181,17 @@ class LibrerCoreSearchMixin:
 
         if info_semi_list[0]:
             self_log_info(info_semi_list[0])
+
+        if abort_forced:
+            try:
+                os_remove(new_file_path)
+            except OSError:
+                pass
+            return
+
+        if not path_exists(new_file_path):
+            self_log_info(f'new record was not written: {new_file_path}')
+            return
 
         #nie wiadomo czy przerwano na skanie czy cde
         new_record = self.create()

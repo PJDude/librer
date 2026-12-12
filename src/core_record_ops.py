@@ -50,11 +50,12 @@ class LibrerCoreRecordOpsMixin:
                 exported_header.data_format_version=DATA_FORMAT_VERSION
                 exported_header.compression_time={}
                 compression_level=exported_header.compression_level
+                compressor=make_zstd_compressor(compression_level)
 
                 def write_component(zip_file,component_name,data):
                     time_start=perf_counter()
                     serialized=packb(data)
-                    compressed=ZstdCompressor(level=compression_level,threads=-1).compress(serialized)
+                    compressed=compressor.compress(serialized)
                     zip_file.writestr(component_name,compressed)
                     exported_header.compression_time[component_name]=perf_counter()-time_start
 
@@ -151,11 +152,13 @@ class LibrerCoreRecordOpsMixin:
                 new_header.items_cd=len(customdata)
 
             new_header.compression_time={}
+            compressor=make_zstd_compressor(new_compression)
             def write_component(zip_file,component_name,data):
-                self.info_line=f'Compressing {component_name} ({bytes_to_str(asizeof(data))})'
+                self.info_line=f'Serializing {component_name} ...'
                 time_start=perf_counter()
                 serialized=packb(data)
-                compressed=ZstdCompressor(level=new_compression,threads=-1).compress(serialized)
+                self.info_line=f'Compressing {component_name} — {bytes_to_str(len(serialized))}'
+                compressed=compressor.compress(serialized)
                 zip_file.writestr(component_name,compressed)
                 new_header.compression_time[component_name]=perf_counter()-time_start
 

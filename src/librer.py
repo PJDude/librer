@@ -664,7 +664,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_org_label['#0']=STR('Name')
         self_org_label['size_h']=STR('Size')
         self_org_label['ctime_h']=STR('Time')
-        self_org_label['free_h']=STR('Free space')
+        self_org_label['free_h']=STR('Available')
 
         tree["columns"]=('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
         tree["displaycolumns"]=tuple(

@@ -1643,6 +1643,9 @@ class GuiNavigationMixin:
                 if res2:
                     self.info_dialog_on_main.show('Error',res2)
                     self.new_group()
+                elif group_item:=self.group_to_item.get(res):
+                    self.tree.selection_set(group_item)
+                    self.select_and_focus(group_item)
     def remove_group(self):
         tree = self.tree
         item=tree.focus()

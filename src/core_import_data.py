@@ -29,13 +29,19 @@
 from core_base import *
 
 class LibrerCoreImportDataMixin:
-    def build_imported_fs(self,record,entries):
+    def build_imported_fs(self,record,entries,results_queue_put=None):
         nodes={():0}
-        names=['']
-        sizes=[0]
-        times=[0]
-        parents=[-1]
-        metadata=[(True,False,False,False,None,False)]
+        record.fs_names=['']
+        record.fs_sizes=[0]
+        record.fs_times=[0]
+        record.fs_parents=[-1]
+        record.fs_codes=[LUT_encode[(True,False,False,False,False,True,False,False,False,False)]]
+        record.cd_indexes={}
+        record.scan_cd_info={}
+        record._scan_packed=False
+        file_count=0
+        folder_count=0
+        total_size=0
 
         for path,size,is_dir,is_file,is_symlink,is_bind,mtime,cd_index,cd_ok in entries:
             path=tuple(component for component in path if component not in ('',None))
@@ -46,55 +52,38 @@ class LibrerCoreImportDataMixin:
                 node_path=parent_path+(name,)
                 node_index=nodes.get(node_path)
                 if node_index is None:
-                    node_index=len(names)
+                    node_index=len(record.fs_names)
                     nodes[node_path]=node_index
-                    names.append(name)
-                    sizes.append(0)
-                    times.append(0)
-                    parents.append(nodes[parent_path])
-                    metadata.append((True,False,False,False,None,False))
+                    record.fs_names.append(name)
+                    record.fs_sizes.append(0)
+                    record.fs_times.append(0)
+                    record.fs_parents.append(nodes[parent_path])
+                    record.fs_codes.append(LUT_encode[(True,False,False,False,False,False,False,False,False,False)])
                 if depth==len(path)-1:
-                    sizes[node_index]=int(size or 0)
-                    times[node_index]=int(mtime or 0)
-                    metadata[node_index]=(bool(is_dir),bool(is_file),bool(is_symlink),bool(is_bind),cd_index,bool(cd_ok))
+                    size=int(size or 0)
+                    record.fs_sizes[node_index]=size
+                    record.fs_times[node_index]=int(mtime or 0)
+                    record.fs_codes[node_index]=LUT_encode[(bool(is_dir),bool(is_file),bool(is_symlink),bool(is_bind),False,False,False,False,False,False)]
+                    if cd_index is not None:
+                        record.scan_cd_info[node_index]={CD_OK_ID:bool(cd_ok),CD_INDEX_ID:cd_index}
                 parent_path=node_path
 
-        children_by_parent=defaultdict(list)
-        for index,parent in enumerate(parents):
-            if parent>=0:
-                children_by_parent[parent].append(index)
-
-        codes=[LUT_encode[(True,False,False,False,False,bool(children_by_parent.get(0)),False,False,False,False)]]
-        for index in range(1,len(names)):
-            is_dir,is_file,is_symlink,is_bind,cd_index,cd_ok=metadata[index]
-            has_files=bool(children_by_parent.get(index))
-            has_cd=cd_index is not None
-            codes.append(LUT_encode[(is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,False,False,False)])
-        for siblings in children_by_parent.values():
-            siblings.sort(key=lambda index:(codes[index],sizes[index],times[index]))
-
-        order=[0]
-        stack=[0]
-        while stack:
-            parent=stack.pop()
-            children=children_by_parent.get(parent,())
-            order.extend(children)
-            folders=[index for index in children if children_by_parent.get(index)]
-            stack.extend(reversed(folders))
-        old_to_new={old:new for new,old in enumerate(order)}
-
-        record.fs_names=tuple(names[index] for index in order)
-        record.fs_codes=tuple(codes[index] for index in order)
-        record.fs_sizes=tuple(sizes[index] for index in order)
-        record.fs_times=tuple(times[index] for index in order)
-        record.cd_indexes={new_index:metadata[old_index][4] for new_index,old_index in enumerate(order) if metadata[old_index][4] is not None}
-        record.fs_parents=tuple(-1 if parents[index]<0 else old_to_new[parents[index]] for index in order)
-        record.filestructure=()
+        for index in range(1,len(record.fs_names)):
+            is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=LUT_decode[record.fs_codes[index]]
+            if is_file:
+                file_count+=1
+                total_size+=record.fs_sizes[index]
+            if is_dir:
+                folder_count+=1
+        record.header.quant_files=file_count
+        record.header.quant_folders=folder_count
+        record.header.sum_size=total_size
         record.header.items_names=len(record.filenames)
         record.header.items_cd=len(record.customdata)
-        record.header.quant_files=sum(bool(metadata[index][1]) for index in range(1,len(names)))
-        record.header.quant_folders=sum(bool(metadata[index][0]) for index in range(1,len(names)))
-        record.header.sum_size=sum(sizes[index] for index in range(1,len(names)) if metadata[index][1])
+        record.filestructure=()
+        record.pack_data(
+            results_queue_put or (lambda _message: None),
+        )
 
     def get_wii_files_dict(self,import_filenames):
         #<?xml version="1.0" encoding="UTF-8"?>
