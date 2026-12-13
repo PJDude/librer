@@ -386,7 +386,7 @@ if __name__ == "__main__":
                         except Exception as save_error:
                             print_func(('error',f'record compression failed: {save_error}'),True)
                             proper_exit(2)
-                        print_func(('stage',4),True)
+                        print_func(('stage',5),True)
 
         #####################################################################
     else:

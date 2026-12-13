@@ -447,6 +447,11 @@ class TextDialogInfo(GenericDialog):
         self.find_entry.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
 
         self.widget.bind('<KeyPress>',self.key_press)
+        # The text widget is disabled while displaying its contents, so it may
+        # not own keyboard focus even when text is selected with the mouse.
+        # Handle copy on the dialog as well as on the text widget.
+        self.widget.bind('<Control-c>',self.copy_text_selection)
+        self.widget.bind('<Control-Insert>',self.copy_text_selection)
         self.widget.bind('<F3>', self.key_press_f3)
         self.widget.bind('<Shift-F3>', self.key_press_Shift_f3)
 
@@ -474,6 +479,15 @@ class TextDialogInfo(GenericDialog):
     def key_press_Shift_f3(self,event):
         self.find_next_prev(-1)
         self.text.focus_set()
+
+    def copy_text_selection(self,event=None):
+        try:
+            selection=self.text.get('sel.first','sel.last')
+        except Exception:
+            return 'break'
+
+        self.clip_copy(selection)
+        return 'break'
 
     def key_press(self,event):
         #print('key_press dialogs')

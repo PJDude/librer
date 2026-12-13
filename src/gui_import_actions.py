@@ -178,7 +178,8 @@ class GuiImportActionsMixin:
             dialog.show()
 
             if self.repack_dialog_do_it:
-                if messages := librer_core.repack_record(self.current_record,self.repack_label_var.get(),self.repack_compr_var.get(),self.repack_cd_var.get(),self.single_record_show,group):
+                self.status(STR('Repacking record...'),do_log=False)
+                if messages := librer_core.repack_record(self.current_record,self.repack_label_var.get(),self.repack_compr_var.get(),self.repack_cd_var.get(),self.single_record_show,group,progress_callback=self.show_import_compression_progress):
                     self.info_dialog_on_main.show(STR('Repacking failed'),'\n'.join(messages) )
                 else:
                     self.find_clear()
@@ -415,6 +416,7 @@ class GuiImportActionsMixin:
             postfix=0
 
             for filename in import_filenames:
+                self.status(f'{STR("Parsing VVV data...")} {basename(filename)}',do_log=False)
                 data = self.vvv_import(filename)
 
                 compression_level=self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
@@ -470,6 +472,8 @@ class GuiImportActionsMixin:
 
             res_dict={}
 
+            self.status(STR('Parsing Cathy files...'),do_log=False)
+            self.cathy_import_known_disk_names_len=0
             cathy_import_thread=Thread(target=lambda : self.caf_import_thread(import_filenames,res_dict) ,daemon=True)
             cathy_import_thread_is_alive = cathy_import_thread.is_alive
             cathy_import_thread.start()
@@ -489,7 +493,9 @@ class GuiImportActionsMixin:
             self_main_wait_variable = self.main.wait_variable
 
             while cathy_import_thread_is_alive():
-                dialog_update_lab_text(0,f'files:{fnumber(self.cathy_import_known_disk_names_len).rjust(14)}')
+                known_volumes=self.cathy_import_known_disk_names_len
+                dialog_update_lab_text(0,f'files:{fnumber(known_volumes).rjust(14)}')
+                self.status(f'{STR("Parsing Cathy files...")} {fnumber(known_volumes)} {STR("volumes")}',do_log=False)
                 #dialog_update_lab_text(1,f'files:{fnumber(self.cathy_import_files_counter).rjust(14)}' )
                 #dialog_update_lab_text(2,f'space:{bytes_to_str(self.cathy_import_space).rjust(14)}')
 
@@ -619,6 +625,7 @@ class GuiImportActionsMixin:
                 dialog_update_lab_text(1,f'files:{fnumber(librer_core.wii_import_files_counter).rjust(14)}' )
                 dialog_update_lab_text(2,f'folders:{fnumber(librer_core.wii_import_folders_counter).rjust(14)}' )
                 dialog_update_lab_text(3,f'space:{bytes_to_str(librer_core.wii_import_space).rjust(14)}')
+                self.status(f'{STR("Parsing WII files ... ")} {fnumber(librer_core.wii_import_files_counter)} {STR("files")}',do_log=False)
 
                 self_main_after(10,lambda : wait_var_set(not wait_var_get()))
                 self_main_wait_variable(wait_var)
@@ -797,7 +804,10 @@ class GuiImportActionsMixin:
             if export_file_path := asksaveasfilename(initialdir=self.last_dir,parent = self.main, initialfile = initial_file,defaultextension=".dat",filetypes=[(STR("Dat Files"),"*.dat"),(STR("All Files"),"*")]):
                 self.last_dir = dirname(export_file_path)
 
-                if export_res := librer_core.export_record(self.current_record,export_file_path):
+                self.status(STR('Exporting record...'),do_log=False)
+                export_res=librer_core.export_record(self.current_record,export_file_path)
+                self.status(STR('Export finished.'),do_log=False)
+                if export_res:
                     self.info_dialog_on_main.show(STR('Export failed'),export_res)
                 else:
                     self.info_dialog_on_main.show(STR('Export'),STR('Completed successfully.'))

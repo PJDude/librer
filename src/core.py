@@ -89,7 +89,13 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
 
     def record_info_alias_wrapper(self,record,orginfo):
         if record.file_name in self.aliases:
-            return f'record alias    : {self.aliases[record.file_name]}\n\n' + orginfo
+            label='record alias'
+            colon_column=next(
+                (line.index(':') for line in orginfo.splitlines() if ':' in line),
+                32,
+            )
+            alias_line=f'{label:<{colon_column}}: {self.aliases[record.file_name]}'
+            return alias_line+'\n\n'+orginfo
 
         return orginfo
 

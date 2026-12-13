@@ -492,14 +492,17 @@ class GuiNavigationMixin:
         else:
             self.find_close()
             self.find_show_results_core()
+    @restore_status_line
     @block
     def find_show_results_core(self):
+        self.status(STR('Building search results...'),do_log=False)
         results_dialog = self.get_search_results_dialog()
         children=self.results_tree.get_children()
 
         if not children:
             #self.results_tree.delete(*children)
             self_found_item_to_data = self.found_item_to_data={}
+            inserted_results=0
 
             self_results_tree_insert=self.results_tree.insert
             sep_join = sep.join
@@ -521,6 +524,9 @@ class GuiNavigationMixin:
                         path_tuple_joined = sep_join(path_tuple)
                         item=self_results_tree_insert(record_node,'end',text=path_tuple_joined,values=(path_tuple_joined,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)),index))
                         self_found_item_to_data[item]=(record,path_tuple,index)
+                        inserted_results+=1
+                        if inserted_results==1 or inserted_results%1000==0:
+                            self.status(f'{STR("Building search results...")} {fnumber(inserted_results)}',do_log=False)
 
             children = self.results_tree.get_children()
 
@@ -725,6 +731,7 @@ class GuiNavigationMixin:
             return [self.current_record]
 
         return ()
+    @restore_status_line
     def find_items(self):
         if self.find_params_changed:
             self.find_clear()
@@ -930,6 +937,7 @@ class GuiNavigationMixin:
                 find_filename_search_kind,find_name,find_name_case_sens,
                 find_cd_search_kind,find_cd,find_cd_case_sens,
                 filename_fuzzy_threshold,cd_fuzzy_threshold,type_folders_var,type_files_var,max_subprocesses),daemon=True)
+            self.status(STR('Searching...'),do_log=False)
             search_thread.start()
 
             search_thread_is_alive = search_thread.is_alive
@@ -974,6 +982,7 @@ class GuiNavigationMixin:
             fnumber_sel_range_len = fnumber(sel_range_len)
 
             time_without_busy_sign=0
+            last_status_percent=-1
 
             while search_thread_is_alive():
                 now=time()
@@ -983,6 +992,10 @@ class GuiNavigationMixin:
                 change3 = self_progress_dialog_on_find_update_lab_text(3,STR('Found Files') + f': {fnumber(librer_core.find_res_quant)}' )
 
                 curr_files = librer_core.total_search_progress
+                status_percent=int(curr_files*100.0/files_search_quant) if files_search_quant else 0
+                if status_percent!=last_status_percent:
+                    last_status_percent=status_percent
+                    self.status(f'{STR("Searching...")} {status_percent}% ({fnumber(curr_files)}/{fnumber_files_search_quant})',do_log=False)
 
                 self_progress_dialog_on_find_progr1var_set(librer_core.records_perc_info)
                 self_progress_dialog_on_find_progr2var_set(curr_files * 100.0 / files_search_quant)
@@ -1090,8 +1103,10 @@ class GuiNavigationMixin:
             if record_fs_names[self_item_to_data_index[child]]==child_name:
                 return child
         return None
+    @restore_status_line
     @block
     def select_find_result(self,mod,record_par=None,subpath_list_par=None):
+        self.status(STR('Selecting search result...'),do_log=False)
         status_to_set=None
         self_tree = self.tree
         if self.any_valid_find_results:
@@ -1232,7 +1247,8 @@ class GuiNavigationMixin:
             children = self.tree.get_children(item)
             children_len=len(children)
             if children_len:
-                self.tree.see(children[-1 if children_len<self.rows_all else self.rows_all])
+                child_index=min(self.rows_all,children_len-1)
+                self.tree.see(children[child_index])
 
         self.tree.update()
 

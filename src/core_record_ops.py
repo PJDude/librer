@@ -85,8 +85,9 @@ class LibrerCoreRecordOpsMixin:
 
         return None
 
-    def repack_record(self,record,new_label,new_compression,keep_cd,update_callback,group=None):
+    def repack_record(self,record,new_label,new_compression,keep_cd,update_callback,group=None,progress_callback=None):
         self.log.info(f'repack_record {record.header.label}->{new_label},{new_compression},{keep_cd}')
+        progress_callback=progress_callback or (lambda message: None)
 
         messages = []
         new_file_path = sep.join([self.db_dir,f're.{int(time()*1000000)}{safe_filename(new_label)}.dat'])
@@ -94,11 +95,15 @@ class LibrerCoreRecordOpsMixin:
         filesystem_was_loaded=bool(getattr(record,'decompressed_filestructure',False))
         customdata_was_loaded=bool(getattr(record,'decompressed_customdata',False))
         try:
+            progress_callback('Loading record for conversion')
             if not record.load_header_info():
                 raise ValueError(f'cannot load detailed header information from {record.file_path}')
-            if not getattr(record,'decompressed_filestructure',False) and not record.decompress_filestructure():
-                raise ValueError(f'cannot load filesystem from {record.file_path}')
+            if not getattr(record,'decompressed_filestructure',False):
+                progress_callback('Decompressing filesystem')
+                if not record.decompress_filestructure():
+                    raise ValueError(f'cannot load filesystem from {record.file_path}')
             if keep_cd and record.header.items_cd and not getattr(record,'decompressed_customdata',False):
+                progress_callback('Decompressing custom data')
                 if not record.decompress_customdata():
                     raise ValueError(f'cannot load custom data from {record.file_path}')
 
@@ -154,9 +159,11 @@ class LibrerCoreRecordOpsMixin:
             new_header.compression_time={}
             compressor=make_zstd_compressor(new_compression)
             def write_component(zip_file,component_name,data):
+                progress_callback(f'Serializing {component_name} ...')
                 self.info_line=f'Serializing {component_name} ...'
                 time_start=perf_counter()
                 serialized=packb(data)
+                progress_callback(f'Compressing {component_name} — {bytes_to_str(len(serialized))}')
                 self.info_line=f'Compressing {component_name} — {bytes_to_str(len(serialized))}'
                 compressed=compressor.compress(serialized)
                 zip_file.writestr(component_name,compressed)
@@ -183,6 +190,7 @@ class LibrerCoreRecordOpsMixin:
 
                 write_record_headers(zip_file,new_header)
 
+            progress_callback('Adding record to repository')
             new_record=self.create()
             if res:=new_record.load(new_file_path):
                 self.records.discard(new_record)

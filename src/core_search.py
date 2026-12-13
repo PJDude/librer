@@ -50,6 +50,8 @@ class LibrerCoreSearchMixin:
         self.stdout_quant_files = 0
         self.stdout_quant_folders = 0
         self.stdout_info_line_current = ''
+        self.stdout_compression_component = ''
+        self.stdout_compression_total_bytes = 0
         self.stdout_cde_size = 0
 
         self.stage = 0
@@ -60,6 +62,7 @@ class LibrerCoreSearchMixin:
         self.stdout_files_cde_quant_sum=0
         self.stdout_files_cde_size=0
         self.stdout_files_cde_size_sum=0
+        self.stdout_cde_complete=False
 
         def threaded_run(command,info_semi_list,processes_semi_list):
             command_str = ' '.join(command)
@@ -91,10 +94,100 @@ class LibrerCoreSearchMixin:
                         if line_strip[0]!='#':
                             val = json_loads(line_strip)
 
+                            if isinstance(val,dict):
+                                kind=val.get('type')
+                                if kind=='stage':
+                                    stage=val.get('stage')
+                                    if isinstance(stage,int):
+                                        self.stage=stage
+                                    else:
+                                        self_log_info(f'ERROR INVALID STAGE MESSAGE:{val!r}')
+                                elif kind=='compression':
+                                    phase=val.get('phase')
+                                    component=val.get('component')
+                                    if not isinstance(component,str):
+                                        self_log_info(f'ERROR INVALID COMPRESSION MESSAGE:{val!r}')
+                                        continue
+                                    self.stage=4
+                                    if phase=='serializing':
+                                        self.stdout_info_line_current=f'Serializing {component} ...'
+                                    elif phase=='compressing':
+                                        current_bytes=val.get('current_bytes')
+                                        total_bytes=val.get('total_bytes')
+                                        percent=val.get('percent')
+                                        if not isinstance(current_bytes,(int,float)) or not isinstance(total_bytes,(int,float)) or not isinstance(percent,(int,float)):
+                                            self_log_info(f'ERROR INVALID COMPRESSION PROGRESS:{val!r}')
+                                            continue
+                                        current_bytes=int(current_bytes)
+                                        total_bytes=int(total_bytes)
+                                        percent=float(percent)
+                                        self.stdout_info_line_current=(
+                                            f'Compressing {component}\n'
+                                            f'{bytes_to_str(current_bytes)} / {bytes_to_str(total_bytes)} ({percent:.2f}%)'
+                                        )
+                                    else:
+                                        self_log_info(f'ERROR UNKNOWN COMPRESSION PHASE:{val!r}')
+                                else:
+                                    self_log_info(f'ERROR UNRECOGNIZED MESSAGE:{val!r}')
+                                continue
+
+                            if not isinstance(val,list) or not val:
+                                self_log_info(f'ERROR INVALID SUBPROCESS MESSAGE:{val!r}')
+                                continue
+
                             kind = val[0]
 
                             if kind == 'stage':
                                 self.stage = val[1]
+                            elif kind == 'compression':
+                                if len(val)<3 or not isinstance(val[2],str):
+                                    self_log_info(f'ERROR INVALID COMPRESSION MESSAGE:{val!r}')
+                                    continue
+                                phase,component=val[1:3]
+                                self.stage=4
+                                if phase=='serializing':
+                                    self.stdout_compression_component=component
+                                    self.stdout_compression_total_bytes=0
+                                    self.stdout_info_line_current=f'Serializing {component} ...'
+                                elif phase=='start':
+                                    if len(val)!=4 or not isinstance(val[3],(int,float)):
+                                        self_log_info(f'ERROR INVALID COMPRESSION START:{val!r}')
+                                        continue
+                                    self.stdout_compression_component=component
+                                    self.stdout_compression_total_bytes=int(val[3])
+                                    total_bytes=self.stdout_compression_total_bytes
+                                    self.stdout_info_line_current=(
+                                        f'Compressing {component}\n'
+                                        f'{bytes_to_str(0)} / {bytes_to_str(total_bytes)} (0.00%)'
+                                    )
+                                elif phase=='progress':
+                                    if len(val)!=5 or component!=self.stdout_compression_component:
+                                        self_log_info(f'ERROR INVALID COMPRESSION PROGRESS:{val!r}')
+                                        continue
+                                    current_bytes,percent=val[3:5]
+                                    if not isinstance(current_bytes,(int,float)) or not isinstance(percent,(int,float)):
+                                        self_log_info(f'ERROR INVALID COMPRESSION PROGRESS:{val!r}')
+                                        continue
+                                    current_bytes=int(current_bytes)
+                                    percent=float(percent)
+                                    total_bytes=self.stdout_compression_total_bytes
+                                    self.stdout_info_line_current=(
+                                        f'Compressing {component}\n'
+                                        f'{bytes_to_str(current_bytes)} / {bytes_to_str(total_bytes)} ({percent:.2f}%)'
+                                    )
+                                elif phase=='compressing' and len(val)==6:
+                                    current_bytes,total_bytes,percent=val[3:6]
+                                    if not all(isinstance(value,(int,float)) for value in (current_bytes,total_bytes,percent)):
+                                        self_log_info(f'ERROR INVALID COMPRESSION PROGRESS:{val!r}')
+                                        continue
+                                    self.stdout_compression_component=component
+                                    self.stdout_compression_total_bytes=int(total_bytes)
+                                    self.stdout_info_line_current=(
+                                        f'Compressing {component}\n'
+                                        f'{bytes_to_str(int(current_bytes))} / {bytes_to_str(int(total_bytes))} ({float(percent):.2f}%)'
+                                    )
+                                else:
+                                    self_log_info(f'ERROR UNKNOWN COMPRESSION PHASE:{val!r}')
                             elif kind == 'error':
                                 self.stdout_info_line_current = val[1]
                             elif kind == 'info':
@@ -110,6 +203,7 @@ class LibrerCoreSearchMixin:
                                         #files_cde_quant_sum,files_cde_size_sum
                                         self.stdout_files_cde_quant_sum = val[1]
                                         self.stdout_files_cde_size_sum = val[2]
+                                        self.stdout_cde_complete=False
                                     elif val[0]=='cde':
                                         self.stdout_info_line_current = val[1]
                                         self.stdout_cde_size = val[2]
@@ -118,6 +212,15 @@ class LibrerCoreSearchMixin:
                                         self.stdout_cde_errors_quant_all=val[4]
                                         self.stdout_files_cde_quant=val[5]
                                         self.stdout_files_cde_size=val[6]
+                                    elif val[0]=='cde-done':
+                                        if len(val)!=5:
+                                            self_log_info(f'ERROR INVALID CDE COMPLETION MESSAGE:{val!r}')
+                                            continue
+                                        self.stdout_cde_size_extracted=val[1]
+                                        self.stdout_cde_errors_quant_all=val[2]
+                                        self.stdout_files_cde_quant=val[3]
+                                        self.stdout_files_cde_size=val[4]
+                                        self.stdout_cde_complete=True
                                     else:
                                         self_log_info('ERROR UNRECOGNIZED LINE')
 
@@ -127,7 +230,7 @@ class LibrerCoreSearchMixin:
                                 elif self.stage==3: #save
                                     self.stdout_info_line_current = val[1]
 
-                                elif self.stage==4: #end
+                                elif self.stage==5: #end
                                     pass
                         else:
                             #if line_strip:

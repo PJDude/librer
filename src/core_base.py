@@ -71,6 +71,9 @@ DATA_FORMAT_VERSION_CURRENT_LAYOUT=(DATA_FORMAT_VERSION_OLDER,DATA_FORMAT_VERSIO
 ZSTD_MAX_COMPRESSION_LEVEL=22
 ZSTD_COMPRESSION_JOB_SIZE=2*1024*1024
 ZSTD_COMPRESSION_PROGRESS_SIZE=1024*1024
+ZSTD_COMPRESSION_PROGRESS_WINDOW_LOG=23
+ZSTD_COMPRESSION_PROGRESS_SEGMENT_SIZE=1<<ZSTD_COMPRESSION_PROGRESS_WINDOW_LOG
+ZSTD_COMPRESSION_PENDING_LIMIT=min(8,max(4,cpu_count() or 1))*ZSTD_COMPRESSION_PROGRESS_SEGMENT_SIZE
 RECORD_PACK_BATCH_SIZE=65536
 
 
@@ -78,22 +81,38 @@ class CompressionCancelledError(RuntimeError):
     """Raised when record compression is cooperatively cancelled."""
 
 
-def make_zstd_compressor(level,threads=-1):
+def make_zstd_compressor(level,threads=-1,max_window_log=None):
+    compression_options={
+        'threads':threads,
+        'job_size':ZSTD_COMPRESSION_JOB_SIZE,
+    }
     compression_params=ZstdCompressionParameters.from_level(
         level,
-        threads=threads,
-        job_size=ZSTD_COMPRESSION_JOB_SIZE,
+        **compression_options,
     )
+    if max_window_log is not None and compression_params.window_log>max_window_log:
+        compression_options['window_log']=max_window_log
+        compression_params=ZstdCompressionParameters.from_level(level,**compression_options)
     return ZstdCompressor(compression_params=compression_params)
 
 
 def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None):
-    """Compress one frame and report how much input has been submitted."""
+    """Compress one frame and report input consumed by the compressor."""
     data_size=len(data)
     data_view=memoryview(data)
     output=BytesIO()
+    last_progress=-1
+
+    def report_progress(current,complete=False):
+        nonlocal last_progress
+        current=min(data_size,max(0,int(current)))
+        if progress_callback and (complete or current>last_progress):
+            progress_callback(current,data_size,complete)
+            last_progress=current
+
     if progress_callback:
-        progress_callback(0,data_size,False)
+        report_progress(0)
+    frame_progression=getattr(compressor,'frame_progression',None)
     cancelled=False
     try:
         with compressor.stream_writer(
@@ -105,11 +124,34 @@ def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None)
             for start in range(0,data_size,ZSTD_COMPRESSION_JOB_SIZE):
                 end=min(start+ZSTD_COMPRESSION_JOB_SIZE,data_size)
                 stream.write(data_view[start:end])
+                if frame_progression and progress_callback:
+                    consumed=min(data_size,int(frame_progression()[1]))
+                    report_progress(consumed)
+                    while end-consumed>ZSTD_COMPRESSION_PENDING_LIMIT:
+                        if cancel_check and cancel_check():
+                            cancelled=True
+                            break
+                        sleep(0.1)
+                        consumed=min(data_size,int(frame_progression()[1]))
+                        report_progress(consumed)
+                    if cancelled:
+                        break
+                elif progress_callback:
+                    report_progress(end)
                 if cancel_check and cancel_check():
                     cancelled=True
                     break
-                if progress_callback and end<data_size:
-                    progress_callback(end,data_size,False)
+            while (
+                not cancelled
+                and frame_progression
+                and progress_callback
+                and data_size-int(frame_progression()[1])>ZSTD_COMPRESSION_PROGRESS_SEGMENT_SIZE
+            ):
+                if cancel_check and cancel_check():
+                    cancelled=True
+                    break
+                sleep(0.1)
+                report_progress(frame_progression()[1])
     except Exception:
         if cancel_check and cancel_check():
             cancelled=True
@@ -118,7 +160,7 @@ def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None)
     if cancelled:
         raise CompressionCancelledError('record compression was cancelled')
     if progress_callback:
-        progress_callback(data_size,data_size,True)
+        report_progress(data_size,True)
     return output.getvalue()
 
 REPOS_INFO_FILE_OLD="repo.dat"
@@ -388,7 +430,10 @@ def copy_current_record_components(source_zip,target_zip,header,progress_callbac
         strict_map_key=False,
     ) if index_component else {}
     filesystem_data=filesystem_data_without_root(filesystem_data)
-    compressor=make_zstd_compressor(header.compression_level)
+    compressor=make_zstd_compressor(
+        header.compression_level,
+        max_window_log=ZSTD_COMPRESSION_PROGRESS_WINDOW_LOG,
+    )
 
     def report_compression(component_name,current_input,total_input,complete):
         percent=(current_input*100/total_input) if total_input else (100 if complete else 0)

@@ -208,6 +208,7 @@ class GuiRecordsMixin:
         self_progress_dialog_on_scan_update_lab_text(4,'')
 
         self_progress_dialog_on_scan.show(STR('Creating new data record (scanning)'))
+        self.status(STR('Creating new data record (scanning)'),do_log=False)
 
         local_bytes_to_str = bytes_to_str
 
@@ -339,6 +340,9 @@ class GuiRecordsMixin:
                         self.action_abort_single=False
 
                     if prev_stage!=librer_core.stage:
+                        if prev_stage==1 and librer_core.stdout_cde_complete:
+                            self_progress_dialog_on_scan_progr1var_set(100)
+                            self_progress_dialog_on_scan_progr2var_set(100)
                         self_progress_dialog_on_scan_update_lab_text(0,'')
                         self_progress_dialog_on_scan_update_lab_text(1,'')
                         self_progress_dialog_on_scan_update_lab_image(2,self_ico_empty)
@@ -346,6 +350,16 @@ class GuiRecordsMixin:
                         self_progress_dialog_on_scan_update_lab_text(4,'')
                         prev_stage=librer_core.stage
                         switch_done=False
+                        stage_status={
+                            0:'Creating new data record (scanning)',
+                            1:'Creating new data record (Custom Data Extraction)',
+                            2:'Creating new data record (packing)',
+                            3:'Saving record...',
+                            4:'Creating new data record (compression)',
+                            5:'Record creation finished.',
+                        }.get(librer_core.stage)
+                        if stage_status:
+                            self.status(STR(stage_status),do_log=False)
 
                     if librer_core.stage==0: #scan stage
                         if not switch_done:
@@ -377,10 +391,11 @@ class GuiRecordsMixin:
                         files_q = librer_core.stdout_files_cde_quant
 
                         files_size = librer_core.stdout_files_cde_size
-                        files_size_perc = files_size * 100.0 / librer_core.stdout_files_cde_size_sum if librer_core.stdout_files_cde_size_sum else 0
+                        files_size_perc = 100 if librer_core.stdout_cde_complete else files_size * 100.0 / librer_core.stdout_files_cde_size_sum if librer_core.stdout_files_cde_size_sum else 0
 
                         self_progress_dialog_on_scan_progr1var_set(files_size_perc)
-                        self_progress_dialog_on_scan_progr2var_set(files_q * 100.0 / librer_core.stdout_files_cde_quant_sum if librer_core.stdout_files_cde_quant_sum else 0)
+                        files_q_perc=100 if librer_core.stdout_cde_complete else files_q * 100.0 / librer_core.stdout_files_cde_quant_sum if librer_core.stdout_files_cde_quant_sum else 0
+                        self_progress_dialog_on_scan_progr2var_set(files_q_perc)
 
                         self_progress_dialog_on_scan_lab_r1_config(text=f'{local_bytes_to_str(librer_core.stdout_files_cde_size)} / {local_bytes_to_str(librer_core.stdout_files_cde_size_sum)}')
                         self_progress_dialog_on_scan_lab_r2_config(text=f'{fnumber(files_q)} / {fnumber(librer_core.stdout_files_cde_quant_sum)}')
@@ -396,7 +411,17 @@ class GuiRecordsMixin:
                         info_line=self.format_progress_message(librer_core.stdout_info_line_current)
                         change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
 
-                    elif librer_core.stage==3: #compression stage
+                    elif librer_core.stage==3: #save stage
+                        if not switch_done:
+                            self_progress_dialog_on_scan.widget.title(STR('Saving record...'))
+                            switch_done=True
+                        change3 = False
+                        change4 = False
+                        self_progress_dialog_on_scan.abort_button.configure(state='disabled')
+                        self_progress_dialog_on_scan.abort_single_button.configure(state='disabled')
+                        change0=self_progress_dialog_on_scan_update_lab_text(0,STR('Saving record...'))
+
+                    elif librer_core.stage==4: #compression stage
                         if not switch_done:
                             self_progress_dialog_on_scan.widget.title(STR('Creating new data record (compression)'))
                             switch_done=True
@@ -406,6 +431,10 @@ class GuiRecordsMixin:
                         self_progress_dialog_on_scan.abort_single_button.configure(state='disabled')
                         info_line=self.format_progress_message(librer_core.stdout_info_line_current)
                         change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
+                        self.status(
+                            f'{STR("Creating new data record (compression)")} — {info_line.replace(chr(10)," | ")}',
+                            do_log=False,
+                        )
 
                     else:
                         change3 = False
@@ -429,8 +458,10 @@ class GuiRecordsMixin:
                             self_progress_dialog_on_scan_update_lab_text(0,'')
                     else :
                         if now>time_to_show_busy_sign:
-                            if librer_core.stage in (2,3):
+                            if librer_core.stage in (2,4):
                                 change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
+                            elif librer_core.stage==3:
+                                change0=self_progress_dialog_on_scan_update_lab_text(0,STR('Saving record...'))
                             elif len(librer_core.stdout_info_line_current)>50:
                                 change0 = self_progress_dialog_on_scan_update_lab_text(0,f'...{librer_core.stdout_info_line_current[-50:]}')
                             else:
@@ -930,8 +961,10 @@ class GuiRecordsMixin:
                     self.find_result_index = record.find_results.index(result)
                     self.find_result_navigation_current = (record, str(result[3]))
                     break
+    @restore_status_line
     @block
     def locate_found_item(self,item):
+        self.status(STR('Locating search result...'),do_log=False)
         record,path_tuple,index = self.found_item_to_data[item]
 
         self.access_filestructure(record)
@@ -977,6 +1010,7 @@ class GuiRecordsMixin:
             item=self.tree.focus()
 
         self.wrapped_see(item, True)
+    @restore_status_line
     @block
     def open_item(self,item=None):
         tree=self.tree
@@ -992,6 +1026,7 @@ class GuiRecordsMixin:
             opened = tree.set(item,'opened')
             LUT_decode_loc = LUT_decode
             if opened=='0' and children:
+                self.status(STR('Loading folder contents...'),do_log=False)
                 colname,sort_index,is_numeric,reverse,group_code,dir_code,non_dir_code = self.column_sort_last_params
                 sort_index_local=sort_index
 
@@ -1368,6 +1403,7 @@ class GuiRecordsMixin:
                     self.info_dialog_on_main.show('Custom Data Info Error',str(e) + ('\n' + '\n'.join(error_infos)) if error_infos else '')
 
         return False
+    @restore_status_line
     def record_info(self):
         if self.block_processing_stack or not self.current_record:
             return
@@ -1375,8 +1411,10 @@ class GuiRecordsMixin:
         record=self.current_record
         self.processing_off('record_info')
         try:
+            self.status(STR('Preparing record information...'),do_log=False)
             self.main.update_idletasks()
             record.prepare_info(include_occupancy=True,translate=STR)
+            self.status(STR('Record information ready.'),do_log=False)
 
             if item:=self.record_to_item.get(record):
                 self.tree.item(item,image=self.get_record_raw_icon(record))
@@ -1391,8 +1429,10 @@ class GuiRecordsMixin:
         for item in list(self_item_to_data_index):
             if not self_tree_exists(item):
                 del self_item_to_data_index[item]
+    @restore_status_line
     @block_and_log
     def unload_record(self,record_param=None):
+        self.status(STR('Unloading record data...'),do_log=False)
         record=record_param if record_param else self.current_record
 
         if record:
@@ -1421,8 +1461,10 @@ class GuiRecordsMixin:
             if not record_param:
                 self_tree.focus(record_item)
                 self.select_and_focus(record_item)
+    @restore_status_line
     @block_and_log
     def unload_all_recods(self):
+        self.status(STR('Unloading record data...'),do_log=False)
         for record in librer_core.records:
             self.unload_record(record)
 def bind_app_globals(namespace):

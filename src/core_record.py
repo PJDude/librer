@@ -169,7 +169,13 @@ class LibrerRecord:
 
         self_header.compression_level = compression_level
         self_header.data_format_version = DATA_FORMAT_VERSION
-        record_compressor=make_zstd_compressor(compression_level)
+        print_func(('stage',4),True)
+        compression_stage_component=None
+        compression_stage_initialized=False
+        record_compressor=make_zstd_compressor(
+            compression_level,
+            max_window_log=ZSTD_COMPRESSION_PROGRESS_WINDOW_LOG,
+        )
 
         def compress_with_header_update_wrapp(zip_file_par,data,datalabel=None,write_raw=False):
             progress_report=(
@@ -186,18 +192,29 @@ class LibrerRecord:
             )
 
         def report_serialization(component_name):
+            nonlocal compression_stage_component,compression_stage_initialized
+            compression_stage_component=component_name
+            compression_stage_initialized=False
             message=f'Serializing {component_name} ...'
-            print_func(('info',message),True)
+            print_func(('compression','serializing',component_name))
             if progress_callback:
                 progress_callback(message)
 
         def report_compression(component_name,current_input,total_input,complete):
-            percent=(current_input*100/total_input) if total_input else (100 if complete else 0)
+            nonlocal compression_stage_component,compression_stage_initialized
+            percent=round((current_input*100/total_input) if total_input else (100 if complete else 0),2)
             message=(
                 f'Compressing {component_name}\n'
-                f'{bytes_to_str(current_input)} / {bytes_to_str(total_input)} ({percent:.1f}%)'
+                f'{bytes_to_str(current_input)} / {bytes_to_str(total_input)} ({percent:.2f}%)'
             )
-            print_func(('info',message),True)
+            if compression_stage_component!=component_name:
+                compression_stage_component=component_name
+                compression_stage_initialized=False
+            if not compression_stage_initialized:
+                print_func(('compression','start',component_name,total_input),True)
+                compression_stage_initialized=True
+            else:
+                print_func(('compression','progress',component_name,current_input,percent))
             if progress_callback:
                 progress_callback(message)
 
@@ -833,6 +850,8 @@ class LibrerRecord:
         self_header.cde_stats_uniq=customdata_stats_uniq
         self_header.cde_stats_refs=customdata_stats_refs
         self_header.cde_stats_time=customdata_stats_time
+
+        print_func(('cde-done',cde_size_extracted,cde_errors_quant_all,files_cde_quant,files_cde_size),True)
 
     #############################################################
     def sld_recalc_rec(self,scan_like_data):
@@ -1611,25 +1630,57 @@ class LibrerRecord:
                 if self_header.cde_list:
                     info_list_append('')
                     info_list_append(f'{tr("Custom Data Extractors and rules")}:')
-                    rules_top='┌'+'─'*6+'┬'+'─'*16+'┬'+'─'*16+'┬'+'─'*28+'┬'+'─'*14+'┬'+'─'*48
-                    rules_middle='├'+'─'*6+'┼'+'─'*16+'┼'+'─'*16+'┼'+'─'*28+'┼'+'─'*14+'┼'+'─'*48
-                    rules_bottom='└'+'─'*6+'┴'+'─'*16+'┴'+'─'*16+'┴'+'─'*28+'┴'+'─'*14+'┴'+'─'*48
-                    info_list_append(rules_top)
-                    info_list_append(
-                        f'│{tr("Rule"):<6}│{tr("Minimum size"):>16}│{tr("Maximum size"):>16}│'
-                        f'{tr("Command"):>28}│{tr("Timeout"):>14}│{tr("File extensions"):>48}'
-                    )
-                    info_list_append(rules_middle)
+                    box_width=101  # The complete frame is 105 characters, like the CDE table above.
                     for nr,(expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc) in enumerate(self_header.cde_list):
                         command=' '.join(part for part in (executable,parameters,f'({tr("Shell")})' if shell else '') if part)
                         min_size=bytes_to_str(smin_int) if use_smin else ''
                         max_size=bytes_to_str(smax_int) if use_smax else ''
                         extensions=', '.join(expressions) if expressions else ''
-                        info_list_append(
-                            f'│{nr:<6}│{min_size:>16}│{max_size:>16}│{command:<28}│'
-                            f'{(str(timeout) + "s" if timeout else ""):>14}│{extensions:<48}'
+                        rule_fields=(
+                            (tr('Minimum size'),min_size),
+                            (tr('Maximum size'),max_size),
+                            (tr('Command'),command),
+                            (tr('Timeout'),str(timeout) + 's' if timeout else ''),
+                            (tr('File extensions'),extensions),
                         )
-                    info_list_append(rules_bottom)
+                        label_width=max(len(label) for label,_ in rule_fields)
+                        value_width=98-label_width
+                        rule_rows=[]
+                        for label,value in rule_fields:
+                            if label == tr('File extensions') and value:
+                                value_lines=[]
+                                line=''
+                                for extension in expressions:
+                                    extension_parts=[extension[index:index+value_width] for index in range(0,len(extension),value_width)]
+                                    for part_index,extension_part in enumerate(extension_parts):
+                                        separator=', ' if part_index==0 and line else ''
+                                        if line and len(line)+len(separator)+len(extension_part)>value_width:
+                                            value_lines.append(line+',')
+                                            line=''
+                                            separator=''
+                                        elif separator:
+                                            line+=separator
+                                        if line and len(line)+len(extension_part)>value_width:
+                                            value_lines.append(line)
+                                            line=''
+                                        line+=extension_part
+                                if line:
+                                    value_lines.append(line)
+                                rule_rows.extend((label if index==0 else '',line) for index,line in enumerate(value_lines))
+                            else:
+                                value_lines=[value[index:index+value_width] for index in range(0,len(value),value_width)] if value else ['']
+                                rule_rows.extend((label if index==0 else '',line) for index,line in enumerate(value_lines))
+                        heading=f' {tr("Rule")} {nr} '
+                        left_border='─'*(label_width+2)
+                        right_border='─'*(value_width+2)
+                        info_list_append('┌'+left_border+'┬'+right_border+'┐')
+                        info_list_append('│'+heading.ljust(box_width+2)+'│')
+                        info_list_append('├'+left_border+'┼'+right_border+'┤')
+                        for label,value in rule_rows:
+                            info_list_append(f'│ {label:<{label_width}} │ {value:<{value_width}} │')
+                        info_list_append('└'+'─'*(label_width+2)+'┴'+'─'*(value_width+2)+'┘')
+                        if nr < len(self_header.cde_list)-1:
+                            info_list_append('')
             except Exception as EE:
                 print('record:',file_name,' error:',str(EE))
 
@@ -1677,21 +1728,41 @@ class LibrerRecord:
                     info_list_append('Files extensions statistics are unavailable (filesystem could not be loaded).')
                 else:
                     ext_stats,ext_stats_size=occupancy_stats
-                    sublist=[]
-                    for ext,ext_stat in sorted(ext_stats.items(),key = lambda x : x[1],reverse=True):
-                        sublist.append(f'{bytes_to_str(ext_stats_size.get(ext,0)).rjust(12)}  {fnumber(ext_stat).rjust(12)}      {ext}')
-                    info_list_append('')
-                    info_list_append('Files extensions statistics by quantity:')
-                    info_list_append('========================================')
-                    info_list.extend(sublist)
+                    stats_column_widths=(12,12,14)
+                    stats_table_width=sum(stats_column_widths)+len(stats_column_widths)*2+len(stats_column_widths)+1
 
-                    sublist_size=[]
-                    for ext,ext_stat in sorted(ext_stats_size.items(),key = lambda x : x[1],reverse=True):
-                        sublist_size.append(f'{bytes_to_str(ext_stat).rjust(12)}   {fnumber(ext_stats.get(ext,0)).rjust(12)}      {ext}')
+                    def format_extension_stats(title,entries):
+                        size_width,quantity_width,extension_width=stats_column_widths
+                        border_top='┌'+'─'*(size_width+2)+'┬'+'─'*(quantity_width+2)+'┬'+'─'*(extension_width+2)+'┐'
+                        border_middle='├'+'─'*(size_width+2)+'┼'+'─'*(quantity_width+2)+'┼'+'─'*(extension_width+2)+'┤'
+                        border_bottom='└'+'─'*(size_width+2)+'┴'+'─'*(quantity_width+2)+'┴'+'─'*(extension_width+2)+'┘'
+                        table_lines=[border_top,'│'+title.center(stats_table_width-2)+'│',border_middle]
+                        table_lines.append(f'│ {"Size":>{size_width}} │ {"Quantity":>{quantity_width}} │ {"Extension":<{extension_width}} │')
+                        table_lines.append(border_middle)
+                        for size_value,quantity_value,extension in entries:
+                            extension_lines=[extension[index:index+extension_width] for index in range(0,len(extension),extension_width)] or ['']
+                            for index,extension_line in enumerate(extension_lines):
+                                size_text=size_value if index==0 else ''
+                                quantity_text=quantity_value if index==0 else ''
+                                table_lines.append(f'│ {size_text:>{size_width}} │ {quantity_text:>{quantity_width}} │ {extension_line:<{extension_width}} │')
+                        table_lines.append(border_bottom)
+                        return table_lines
+
+                    quantity_entries=[
+                        (bytes_to_str(ext_stats_size.get(ext,0)),fnumber(ext_stat),ext)
+                        for ext,ext_stat in sorted(ext_stats.items(),key=lambda x:x[1],reverse=True)
+                    ]
+                    space_entries=[
+                        (bytes_to_str(ext_stat),fnumber(ext_stats.get(ext,0)),ext)
+                        for ext,ext_stat in sorted(ext_stats_size.items(),key=lambda x:x[1],reverse=True)
+                    ]
+                    quantity_table=format_extension_stats('Files extensions statistics by quantity:',quantity_entries)
+                    space_table=format_extension_stats('Files extensions statistics by space:',space_entries)
                     info_list_append('')
-                    info_list_append('Files extensions statistics by space:')
-                    info_list_append('========================================')
-                    info_list.extend(sublist_size)
+                    for line_index in range(max(len(quantity_table),len(space_table))):
+                        quantity_line=quantity_table[line_index] if line_index<len(quantity_table) else ' '*stats_table_width
+                        space_line=space_table[line_index] if line_index<len(space_table) else ''
+                        info_list_append(quantity_line+'   '+space_line)
 
         self.txtinfo = '\n'.join(info_list)
 
