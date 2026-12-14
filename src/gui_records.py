@@ -1173,25 +1173,32 @@ class GuiRecordsMixin:
         self.group_to_size_sum[None]=0
         self.group_to_item[None]=''
 
+        last_group_item=None
         for group in librer_core.groups:
-            self.single_group_show(group)
+            last_group_item=self.single_group_show(group,focus=False)
+        if last_group_item:
+            self.sel_item=last_group_item
+            self.tree.focus(last_group_item)
+            self.wrapped_see(last_group_item)
+            self.tree_item_focused(last_group_item)
     def single_group_update_size(self, group):
         sum_size = self.group_to_size_sum[group]
         self.tree.item(self.group_to_item[group],values=(group,group,0,'',sum_size,bytes_to_str(sum_size),0,'',-1,'',self.GROUP))
-    def single_group_show(self,group):
+    def single_group_show(self,group,focus=True):
         self.group_to_size_sum[group]=0
         group_item=self.tree.insert('','end',iid=None,open=False,text=group,image=self.ico_group,tags=self.GROUP)
 
         self.group_to_item[group] = group_item
         self.single_group_update_size(group)
 
-        self.sel_item = group_item
-        self.tree.focus(group_item)
-        self.wrapped_see(group_item)
+        if focus:
+            self.sel_item = group_item
+            self.tree.focus(group_item)
+            self.wrapped_see(group_item)
 
-        self.tree_item_focused(group_item)
+            self.tree_item_focused(group_item)
 
-        self.column_sort(self.tree)
+        return group_item
     def single_record_show_schedule(self,record,expand_groups=True):
         self.new_created_record=record
     @block_and_log
@@ -1221,16 +1228,15 @@ class GuiRecordsMixin:
         self.item_to_data_index[record_item] = None
         self_tree.insert(record_item,'end',text='dummy') #dummy_sub_item
 
-        #self_tree.item(group_item, open = expand_groups)
-        if batch_mode:
-            self_tree.item(group_item, open = False)
-        else:
+        if not batch_mode:
             self_tree.item(group_item, open = True)
 
         self.group_to_size_sum[group]+=size
-        self.single_group_update_size(group)
+        if not batch_mode:
+            self.single_group_update_size(group)
 
-        self.tree_sort_item(None)
+        if not batch_mode:
+            self.tree_sort_item(None)
 
         self.item_to_record[record_item]=record
         self.record_to_item[record]=record_item
@@ -1246,16 +1252,19 @@ class GuiRecordsMixin:
         #    self_tree.focus(group_item)
         #    self.wrapped_see(group_item)
 
-        self.update_records_stats()
+        if not batch_mode:
+            self.update_records_stats()
 
         self.record_filename_to_record[record.file_name] = record
 
-        self.main_update()
+        if not batch_mode:
+            self.main_update()
 
         if not batch_mode:
             self.column_sort(self_tree)
 
-        self.find_clear()
+        if not batch_mode:
+            self.find_clear()
     def update_records_stats(self):
         records_len=len(librer_core.records)
         sum_size=0
@@ -1417,16 +1426,24 @@ class GuiRecordsMixin:
                                     rule_nr=cd_field[0]
                                     returncode=cd_field[1]
 
-                                    expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc = record.header.cde_list[rule_nr]
-
+                                    cde_list=getattr(record.header,'cde_list',())
+                                    if not isinstance(cde_list,(list,tuple)):
+                                        cde_list=()
                                     file_path = normpath(sep.join([record.header.scan_path,sep.join(subpath_list)]))
+                                    if (
+                                        isinstance(rule_nr,int)
+                                        and 0<=rule_nr<len(cde_list)
+                                    ):
+                                        expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc = cde_list[rule_nr]
+                                        _command,command_info = get_command(executable,parameters,file_path,shell)
+                                        shell_info = (STR('No'),STR('Yes'))[shell]
+                                        timeout_info = f'\ntimeout:{timeout}' if timeout else ''
+                                    else:
+                                        command_info=STR('Imported custom data')
+                                        shell_info=STR('No')
+                                        timeout_info=''
 
                                     cd_txt = str(cd_data)
-
-                                    command,command_info = get_command(executable,parameters,file_path,shell)
-
-                                    shell_info = (STR('No'),STR('Yes'))[shell]
-                                    timeout_info = f'\ntimeout:{timeout}' if timeout else ''
                                     custom_data_dialog=self.get_text_custom_data_dialog()
                                     custom_data_dialog.show(STR('Custom Data of') + f': {file_path}',cd_txt,uplabel_text=f"{command_info}\n\nshell:{shell_info}{timeout_info}\nreturncode:{returncode}\nsize:{bytes_to_str(asizeof(cd_txt))}")
                                     self.store_text_dialog_fields(custom_data_dialog)

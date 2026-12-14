@@ -35,7 +35,7 @@ from tempfile import NamedTemporaryFile
 from json import loads as json_loads
 from pickle import loads as pickle_loads
 from importlib.metadata import PackageNotFoundError, version as distribution_version
-from time import strftime,time,mktime
+from time import strftime,time,mktime,perf_counter
 from signal import signal,SIGINT
 
 from tkinter import Tk,Toplevel,PhotoImage,Menu,Menubutton as TkMenubutton,Label,LabelFrame,Frame,StringVar,BooleanVar,IntVar,TclVersion, TkVersion
@@ -1009,20 +1009,20 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
             self_get_hg_ico=self.get_hg_ico
 
+            last_load_progress_update=0
             while read_thread_is_alive() or librer_core.records_to_show :
-                self_progress_dialog_on_load_lab[2].configure(image=self_get_hg_ico())
-
                 if librer_core.records_to_show:
-                    new_rec,quant,size,file_name = librer_core.records_to_show.pop(0)
-
-                    self_progress_dialog_on_load_lab_r1_configure(text= bytes_to_str(size) + '/' + bytes_to_str_records_size)
-                    self_progress_dialog_on_load_lab_r2_configure(text= fnumber(quant) + '/' + fnumber_records_quant)
-
-                    self_progress_dialog_on_load_lab_0_configure(text=file_name[0:48])
-                    self_progress_dialog_on_load_lab_0_update()
-
-                    self_progress_dialog_on_load_progr1var_set(100*size/records_size)
-                    self_progress_dialog_on_load_progr2var_set(100*quant/records_quant)
+                    new_rec,quant,size,file_name = librer_core.records_to_show.popleft()
+                    now=perf_counter()
+                    if now-last_load_progress_update>=0.1 or quant==records_quant:
+                        self_progress_dialog_on_load_lab[2].configure(image=self_get_hg_ico())
+                        self_progress_dialog_on_load_lab_r1_configure(text=bytes_to_str(size) + '/' + bytes_to_str_records_size)
+                        self_progress_dialog_on_load_lab_r2_configure(text=fnumber(quant) + '/' + fnumber_records_quant)
+                        self_progress_dialog_on_load_lab_0_configure(text=file_name[0:48])
+                        self_progress_dialog_on_load_lab_0_update()
+                        self_progress_dialog_on_load_progr1var_set(100*size/records_size)
+                        self_progress_dialog_on_load_progr2var_set(100*quant/records_quant)
+                        last_load_progress_update=now
 
                     self_single_record_show(new_rec,True)
                 else:
@@ -1037,7 +1037,14 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
                     group_item = self.group_to_item[group]
                     self.tree.item(group_item, open = True)
 
-            self.column_sort(self.tree)
+            for group in self.group_to_size_sum:
+                self.single_group_update_size(group)
+            self.update_records_stats()
+            if not self.action_abort:
+                self_progress_dialog_on_load_lab_r1_configure(text=f'{bytes_to_str(records_size)}/{bytes_to_str_records_size}')
+                self_progress_dialog_on_load_lab_r2_configure(text=f'{fnumber(records_quant)}/{fnumber_records_quant}')
+                self_progress_dialog_on_load_progr1var_set(100)
+                self_progress_dialog_on_load_progr2var_set(100)
 
             #self.single_group_show(group)
 
@@ -1046,6 +1053,8 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
             if self.action_abort:
                 self.info_dialog_on_main.show(STR('Records loading aborted','Restart Librer to gain full access to the recordset.'))
+
+        self.column_sort(self.tree)
 
         if load_errors:
             import_required_errors=[error for error in load_errors if 'must be imported before loading from repository' in error]

@@ -146,6 +146,7 @@ class LibrerCoreImportMixin:
             if group:
                 self.assign_new_group(new_record_really,group)
 
+            self._cache_record_header(new_record_really)
             update_callback(new_record_really)
 
         if import_res:
@@ -195,6 +196,7 @@ class LibrerCoreImportMixin:
             if group:
                 self.assign_new_group(new_record_really,group)
 
+            self._cache_record_header(new_record_really)
             update_callback(new_record_really)
 
         if import_res:
@@ -244,6 +246,7 @@ class LibrerCoreImportMixin:
             if group:
                 self.assign_new_group(new_record_really,group)
 
+            self._cache_record_header(new_record_really)
             update_callback(new_record_really)
 
         if import_res:
@@ -315,6 +318,7 @@ class LibrerCoreImportMixin:
             if group:
                 self.assign_new_group(new_record_really,group)
 
+            self._cache_record_header(new_record_really)
             update_callback(new_record_really)
 
         if import_res:
@@ -328,6 +332,7 @@ class LibrerCoreImportMixin:
         import_res=[]
         import_index=0
         import_total=len(import_filenames)
+        cache_updated=False
         for import_file in import_filenames:
             if self.abort_action:
                 break
@@ -430,6 +435,7 @@ class LibrerCoreImportMixin:
                     if group:
                         self.assign_new_group(new_record,group)
 
+                    cache_updated=self._cache_record_header(new_record,persist=False) or cache_updated
                     update_callback(new_record)
 
             except CompressionCancelledError:
@@ -453,6 +459,9 @@ class LibrerCoreImportMixin:
                         print(ex_de)
 
             import_index+=1
+
+        if cache_updated:
+            self._write_record_header_cache()
 
         if import_res:
             return '\n'.join(import_res)

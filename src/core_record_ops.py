@@ -28,6 +28,8 @@
 
 """Record export, repack, process, and deletion operations."""
 
+from collections import deque
+
 from core_base import *
 
 
@@ -200,6 +202,7 @@ class LibrerCoreRecordOpsMixin:
             else:
                 if group:
                     self.assign_new_group(new_record,group)
+                self._cache_record_header(new_record)
                 update_callback(new_record)
 
         except Exception as ex_in:
@@ -243,11 +246,12 @@ class LibrerCoreRecordOpsMixin:
 
     def threaded_read_records(self,load_errors):
         self.log.info('read_records: %s',self.db_dir)
-        self.records_to_show=[]
+        self.records_to_show=deque()
         self_records_to_show_append=self.records_to_show.append
 
         info_curr_quant = 0
         info_curr_size = 0
+        header_cache_hits=0
 
         self_create=self.create
         for file_name,size in sorted(self.record_files_list):
@@ -259,15 +263,44 @@ class LibrerCoreRecordOpsMixin:
 
             info_curr_quant+=1
             info_curr_size+=size
-            new_record = self_create()
+            new_record = self_create(update_sorted=False)
+            file_path=path_join(self.db_dir,file_name)
+            cached_header=self.record_header_cache.get(file_name)
+            try:
+                file_mtime_ns=stat(file_path).st_mtime_ns
+            except OSError:
+                file_mtime_ns=None
+            if cached_header and cached_header['mtime_ns']!=file_mtime_ns:
+                self.record_header_cache.pop(file_name,None)
+                cached_header=None
 
-            if res:=new_record.load(sep.join([self.db_dir,file_name])) :
+            if res:=new_record.load(file_path,header_cache=cached_header) :
                 self.log.warning(f'removing (3): {file_name=}')
                 self.records.remove(new_record)
+                self.record_header_cache.pop(file_name,None)
                 load_errors.append(res)
             else:
+                header_cache_hits+=new_record._loaded_header_from_cache
+                try:
+                    loaded_mtime_ns=stat(file_path).st_mtime_ns
+                except OSError:
+                    loaded_mtime_ns=None
+                if file_mtime_ns is not None and loaded_mtime_ns==file_mtime_ns:
+                    self.record_header_cache[file_name]={
+                        'mtime_ns':file_mtime_ns,
+                        'header':deepcopy(new_record.header.__dict__),
+                        'header_info_loaded':new_record._header_info_loaded,
+                    }
+                else:
+                    self.record_header_cache.pop(file_name,None)
                 self_records_to_show_append( (new_record,info_curr_quant,info_curr_size,file_name) )
         self.update_sorted()
+        self.log.info(
+            'record header cache used for %d of %d loaded records',
+            header_cache_hits,
+            info_curr_quant,
+        )
+        self._write_record_header_cache()
 
     def find_results_clean(self):
         for record in self.records:
@@ -294,6 +327,7 @@ class LibrerCoreRecordOpsMixin:
             except Exception as e2:
                 self.log.error(f'deleting permanently failed:{e2}.')
 
+        self._remove_record_header_cache(file_name)
 
         del record
         self.update_sorted()

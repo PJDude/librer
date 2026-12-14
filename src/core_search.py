@@ -309,6 +309,7 @@ class LibrerCoreSearchMixin:
             if group:
                 self.assign_new_group(new_record,group)
 
+            self._cache_record_header(new_record)
             update_callback(new_record)
 
         return True

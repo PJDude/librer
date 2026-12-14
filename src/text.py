@@ -759,6 +759,9 @@ class LANGUAGES:
             'it':'Dati Utente',
             'fr':'Données utilisateur',
         },
+        'Imported custom data':{
+            'pl':'Zaimportowane dane użytkownika',
+        },
         'Custom Data Extraction ended with error':{
             'pl':'Ekstrakcja Danych Użytkownika zakończona błędem',
             'es':'Extracción de Datos del Usuario finalizada con error',

@@ -44,6 +44,7 @@ class LibrerRecord:
         self._record_storage_stats = None
         self._record_component_names = {}
         self._header_info_loaded = True
+        self._loaded_header_from_cache = False
 
         self.filestructure = ()
         self.customdata = []
@@ -81,7 +82,7 @@ class LibrerRecord:
 
         return tuple(res[::-1])
 
-    def load(self,file_path,allow_legacy=False):
+    def load(self,file_path,allow_legacy=False,header_cache=None):
         self.file_path = file_path
         self.file_name = basename(normpath(file_path))
         self.decompressed_filestructure = False
@@ -90,6 +91,42 @@ class LibrerRecord:
         self._filesystem_storage_stats = None
         self._record_storage_stats = None
         self._header_info_loaded = False
+        self._loaded_header_from_cache = False
+
+        if isinstance(header_cache,dict):
+            try:
+                cached_header=header_cache['header']
+                header_info_loaded=header_cache['header_info_loaded']
+                cached_mtime_ns=header_cache['mtime_ns']
+                if (
+                    not isinstance(cached_header,dict)
+                    or type(header_info_loaded) is not bool
+                    or type(cached_mtime_ns) is not int
+                    or stat(file_path).st_mtime_ns!=cached_mtime_ns
+                ):
+                    raise ValueError('invalid cached record header')
+
+                self.header=Header()
+                self.header.__dict__.update(cached_header)
+                for field_name in obsolete_header_fields:
+                    self.header.__dict__.pop(field_name,None)
+                for field_name in occupancy_header_fields:
+                    self.header.__dict__.pop(field_name,None)
+                normalize_header_component_names(self.header)
+
+                if self.header.data_format_version not in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
+                    raise ValueError('cached record format is unsupported')
+                if self.header.data_format_version!=DATA_FORMAT_VERSION and not allow_legacy:
+                    raise ValueError('cached record requires legacy import')
+
+                self._header_info_loaded=header_info_loaded
+                self.prepare_info()
+                if stat(file_path).st_mtime_ns!=cached_mtime_ns:
+                    raise ValueError('record changed while loading cached header')
+                self._loaded_header_from_cache=True
+                return False
+            except Exception:
+                self._header_info_loaded=False
 
         try:
             with ZipFile(file_path, "r") as zip_file:

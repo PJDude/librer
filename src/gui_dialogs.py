@@ -2101,14 +2101,6 @@ class GuiDialogsMixin:
             self.about_star_label = about_label
             self.about_star_tags = (star_request1, star_request2)
 
-            try:
-                about_label.configure(font=('Courier', 10))
-            except:
-                try:
-                    about_label.configure(font=('TkFixedFont', 10))
-                except:
-                    pass
-
             links = (
                 ('author','Author: Piotr Jochymek','https://github.com/PJDude'),
                 ('email','PJ.soft.dev.x@gmail.com','mailto:PJ.soft.dev.x@gmail.com'),

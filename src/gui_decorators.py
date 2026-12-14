@@ -29,8 +29,10 @@ from librer import *
 
 def block_and_log(func):
     def block_and_log_wrapp(self,*args,**kwargs):
-        self.processing_off(f'b&l_wrapp:{func.__name__}')
-        l_info("b&l '%s' start",func.__name__)
+        batch_mode=bool(kwargs.get('batch_mode',args[1] if len(args)>1 else False))
+        if not batch_mode:
+            self.processing_off(f'b&l_wrapp:{func.__name__}')
+            l_info("b&l '%s' start",func.__name__)
 
         try:
             res=func(self,*args,**kwargs)
@@ -41,9 +43,11 @@ def block_and_log(func):
             self.info_dialog_on_main.show('INTERNAL ERROR block_and_log_wrapp',f'{func.__name__}\n' + str(e))
             res=None
 
-        self.processing_on()
+        if not batch_mode:
+            self.processing_on()
 
-        l_info("b&l '%s' end",func.__name__)
+        if not batch_mode:
+            l_info("b&l '%s' end",func.__name__)
         return res
     return block_and_log_wrapp
 
