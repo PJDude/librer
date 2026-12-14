@@ -116,6 +116,7 @@ def caretaker(signal_file):
     global abort_list
 
     print_min_time_period=0.1
+    compression_print_min_time_period=0.02
     signal_file_check_period=0.5
     last_data_not_printed=None
 
@@ -142,12 +143,23 @@ def caretaker(signal_file):
             if data==True:
                 break
 
+            is_compression_progress=(
+                isinstance(data,(tuple,list))
+                and len(data)>1
+                and data[0]=='compression'
+                and data[1] in ('start','progress')
+            )
+            min_time_period=(
+                compression_print_min_time_period
+                if is_compression_progress else print_min_time_period
+            )
+
             if always:
                 flush_last_data_not_printed(False)
 
             if always or now_grater_than_next_time_print:
                 print(json_dumps_loc(data),flush=True)
-                next_time_print=now+print_min_time_period
+                next_time_print=now+min_time_period
                 lines_non_stop+=1
                 last_data_not_printed=None
             else:

@@ -554,8 +554,14 @@ class GuiDialogsMixin:
         if not self.progress_dialog_on_scan_created:
             self.status(STR("Creating dialog ..."))
 
-            self.progress_dialog_on_scan = ProgressDialog(self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=False,new_widget=new_widget),post_close=lambda : self.post_close(on_main_window_dialog=False))
-            self.progress_dialog_on_scan.geometry_key='progress_scan'
+            self.progress_dialog_on_scan = ProgressDialog(
+                self.scan_dialog.widget,self.main_icon_tuple,self.bg_color,
+                pre_show=lambda new_widget : self.pre_show(on_main_window_dialog=False,new_widget=new_widget),
+                post_close=lambda : self.post_close(on_main_window_dialog=False),
+                ShowCompressionProgress=True,
+            )
+            self.progress_dialog_on_scan.lab_l3.configure(text=STR('Compression:'))
+            self.progress_dialog_on_scan.remember_geometry=False
 
             self.progress_dialog_on_scan.command_on_close = self.progress_dialog_abort
 
@@ -987,7 +993,7 @@ class GuiDialogsMixin:
             self.widget_tooltip(self.column_size_cb,STR('Show or hide the file-size column\nin the record list.'))
 
             self.column_free_var = BooleanVar()
-            self.column_free_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Free space\' column'),variable=self.column_free_var,command=self.settings_columns_preview)
+            self.column_free_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Free\' column'),variable=self.column_free_var,command=self.settings_columns_preview)
             self.column_free_cb.grid(row=5,column=0,sticky='news',padx=4,pady=4)
             self.widget_tooltip(self.column_free_cb,STR('Show or hide the free-space column\nin the record list.'))
 

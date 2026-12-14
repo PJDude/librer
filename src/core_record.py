@@ -162,7 +162,7 @@ class LibrerRecord:
         if file_path:
             self.file_name = basename(normpath(file_path))
         else:
-            self.file_name = f'{self.header.rid}{safe_filename(self.header.label)}.dat'
+            self.file_name = make_record_filename('record',self.header.label)
             file_path = sep.join([self.db_dir,self.file_name])
 
         self.file_path = file_path
@@ -172,6 +172,10 @@ class LibrerRecord:
         print_func(('stage',4),True)
         compression_stage_component=None
         compression_stage_initialized=False
+        compression_component_offsets={}
+        compression_total_input=0
+        serialized_components={}
+        serialization_times={}
         record_compressor=make_zstd_compressor(
             compression_level,
             max_window_log=ZSTD_COMPRESSION_PROGRESS_WINDOW_LOG,
@@ -189,6 +193,8 @@ class LibrerRecord:
                 progress_callback=progress_report,
                 compressor=record_compressor,
                 cancel_check=cancel_check,
+                serialized_data=serialized_components.get(datalabel),
+                serialization_time=serialization_times.get(datalabel,0),
             )
 
         def report_serialization(component_name):
@@ -202,25 +208,56 @@ class LibrerRecord:
 
         def report_compression(component_name,current_input,total_input,complete):
             nonlocal compression_stage_component,compression_stage_initialized
-            percent=round((current_input*100/total_input) if total_input else (100 if complete else 0),2)
+            current_total=compression_component_offsets[component_name]+current_input
+            percent=round(
+                (current_total*100/compression_total_input)
+                if compression_total_input else (100 if complete else 0),
+                2,
+            )
             message=(
                 f'Compressing {component_name}\n'
-                f'{bytes_to_str(current_input)} / {bytes_to_str(total_input)} ({percent:.2f}%)'
+                f'{bytes_to_str(current_total)} / {bytes_to_str(compression_total_input)} ({percent:.2f}%)'
             )
             if compression_stage_component!=component_name:
                 compression_stage_component=component_name
                 compression_stage_initialized=False
             if not compression_stage_initialized:
-                print_func(('compression','start',component_name,total_input),True)
+                print_func((
+                    'compression','start',component_name,
+                    compression_total_input,compression_component_offsets[component_name],
+                ),True)
                 compression_stage_initialized=True
             else:
-                print_func(('compression','progress',component_name,current_input,percent))
+                print_func(('compression','progress',component_name,current_total,percent))
             if progress_callback:
                 progress_callback(message)
 
         # Diagnostic archives can be large and require extra compression time.
         # Set LIBRER_SAVE_DIAGNOSTIC_ARCHIVES to 1/true/yes/on to create them.
         save_diagnostic_archives = environ.get('LIBRER_SAVE_DIAGNOSTIC_ARCHIVES', '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+        filesystem_data=filesystem_data_without_root({
+            component_name:getattr(self,attribute_name)
+            for component_name,attribute_name in record_data_components
+        })
+        compression_components=[
+            (component_name,filesystem_data[component_name])
+            for component_name,_attribute_name in record_filesystem_components
+        ]
+        if self.customdata:
+            compression_components.append(('cd_indexes',filesystem_data['cd_indexes']))
+            compression_components.append(('cd',self.customdata))
+
+        for component_name,component_data in compression_components:
+            if cancel_check and cancel_check():
+                raise CompressionCancelledError('record compression was cancelled')
+            report_serialization(component_name)
+            serialization_start=perf_counter()
+            serialized_component=packb(component_data)
+            serialization_times[component_name]=perf_counter()-serialization_start
+            serialized_components[component_name]=serialized_component
+            compression_component_offsets[component_name]=compression_total_input
+            compression_total_input+=len(serialized_component)
 
         #filenames=tuple(sorted(set(self.fs_names)))
 
@@ -247,16 +284,10 @@ class LibrerRecord:
         try:
             for raw in ((False, True) if save_diagnostic_archives else (False,)):
                 with ZipFile(file_path+ ('.raw.zip' if raw else ''), "w") as zip_file:
-                    filesystem_data=filesystem_data_without_root({
-                        component_name:getattr(self,attribute_name)
-                        for component_name,attribute_name in record_data_components
-                    })
                     for component_name,_attribute_name in record_filesystem_components:
-                        report_serialization(component_name)
                         compress_with_header_update_wrapp(zip_file,filesystem_data[component_name],component_name,raw)
 
                     if self.customdata:
-                        report_serialization('cd_indexes')
                         compress_with_header_update_wrapp(zip_file,filesystem_data['cd_indexes'],'cd_indexes',raw)
                     else:
                         self_header.compression_time.pop('cd_indexes',None)
@@ -265,7 +296,6 @@ class LibrerRecord:
                     #compress_with_header_update_wrapp(zip_file,filenames,'filenames',raw)
 
                     if self.customdata:
-                        report_serialization('cd')
                         compress_with_header_update_wrapp(zip_file,self.customdata,'cd',raw)
                     else:
                         self_header.compression_time['cd']=0

@@ -26,11 +26,14 @@
 #
 ####################################################################################
 
-from os import sep,system,getcwd,name as os_name,cpu_count,environ
+from os import sep,system,getcwd,name as os_name,cpu_count,environ,replace as os_replace,remove as os_remove
 from os.path import abspath,normpath,basename,splitext as path_splitext,dirname,join as path_join,isfile as path_isfile,exists as path_exists,isdir
 from gc import disable as gc_disable, enable as gc_enable,collect as gc_collect,set_threshold as gc_set_threshold, get_threshold as gc_get_threshold
 
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from json import loads as json_loads
+from pickle import loads as pickle_loads
 from importlib.metadata import PackageNotFoundError, version as distribution_version
 from time import strftime,time,mktime
 from signal import signal,SIGINT
@@ -210,60 +213,124 @@ def package_version(distribution_name,module_name,fallback='unknown'):
         module=sys.modules.get(module_name)
         return str(getattr(module,'__version__',fallback))
 
+CONFIG_FILE='config.json'
+LEGACY_CONFIG_FILE='cfg'
+
 class Config:
     def __init__(self,config_dir):
         self.cfg = {}
 
         self.path = config_dir
-        self.file = self.path + '/cfg'
+        self.file = path_join(self.path,CONFIG_FILE)
+        self.legacy_file = path_join(self.path,LEGACY_CONFIG_FILE)
+
+    @staticmethod
+    def _validate(data):
+        if not isinstance(data,dict):
+            raise ValueError('configuration must be a JSON object')
+        if any(not isinstance(key,str) for key in data):
+            raise ValueError('configuration keys must be strings')
+        return data
 
     def write(self):
         l_info('writing config')
-        Path(self.path).mkdir(parents=True,exist_ok=True)
-
-        with open(self.file, "wb") as f:
-            #f.write(ZstdCompressor(level=8,threads=1).compress(dumps(self.cfg)))
-            f.write(ZstdCompressor(level=8,threads=1).compress(packb(self.cfg)))
+        temporary_path=None
+        try:
+            Path(self.path).mkdir(parents=True,exist_ok=True)
+            config_data=self._validate(self.cfg)
+            with NamedTemporaryFile(
+                mode='w',
+                encoding='utf-8',
+                newline='\n',
+                dir=self.path,
+                prefix=f'.{CONFIG_FILE}.',
+                suffix='.tmp',
+                delete=False,
+            ) as file:
+                temporary_path=file.name
+                file.write(json_dumps(config_data,ensure_ascii=False,indent=2,sort_keys=True))
+                file.write('\n')
+            os_replace(temporary_path,self.file)
+            return None
+        except Exception as e:
+            if temporary_path:
+                try:
+                    os_remove(temporary_path)
+                except OSError:
+                    pass
+            error_message=f'cannot write {CONFIG_FILE}: {e}'
+            l_error(error_message)
+            return error_message
 
     def read(self):
         l_info('reading config')
-        if path_isfile(self.file):
+        has_config=path_isfile(self.file)
+        has_legacy=path_isfile(self.legacy_file)
+
+        if has_config:
             try:
-                with open(self.file, "rb") as f:
-                    self.cfg = unpackb(ZstdDecompressor().decompress(f.read()))
-
+                with open(self.file,'r',encoding='utf-8') as file:
+                    self.cfg=self._validate(json_loads(file.read()))
+                return
             except Exception as e:
-                l_error(e)
-        else:
-            l_warning('no config file: %s',self.file)
-            l_info('setting defaults')
-            #use,mask,smin,smax,exe,pars,shell,timeout,crc
+                l_error('cannot read %s: %s',self.file,e)
 
-            if windows:
-                line_list1  = ['0','*.7z,*.zip,*.bz2,*.xz,*.z,*.gzip,*.iso,*.rar,*.arj,*.lzh,*.lzma,*.vdi,*.vhd','','','C:\\Program Files\\7-Zip\\7z.exe','l %','0','10','0']
-                line_list1a = ['0','*.rar','','','C:\\Program Files\\WinRAR\\UnRAR.exe','l %','0','10','0']
-                line_list2 =  ['0','*.txt,*.nfo,*.url,*.sh,*.bat','1','256kB','more %','','1','5','0']
-                line_list3 =  ['0','*.pls,*.m3u,*.cue,*.plp,*.m3u8,*.mpcpl,*.srt,*.sub,*.inf','','','more %','','1','5','0']
-                line_list4 =  ['0','*.aac,*.ac3,*.aiff,*.dts,*.dtshd,*.flac,*.h261,*.h263,*.h264,*.iff,*.m4v,*.matroska,*.mpc,*.mp3,*.mp4,*.mpeg,*.mkv,*.ts,*.ogg,*.wav,*.wv,*.avi','','','ffprobe.exe','-hide_banner %','0','5','0']
-                line_list4a = ['0','*.mp3,*.mp4,*.mpeg,*.mkv','','','MediaInfo.exe','%','0','5','0']
-                line_list5 =  ['0','*.jpg','','','exiftool.exe','%','0','5','0']
-                line_list5a = ['0','*.exe','','','exiftool.exe','%','0','5','0']
-                line_list6 =  ['0','*.tar,*.tgz,*.tar.gz,*.tar.bz2,*.tbz,*.tar.xz','','','tar','tvf %','0','60','0']
-                line_list7 =  ['0','*.pdf','','','pdftotext.exe','-f 0 -l 3 -layout % -','0','10','0']
-
-                cde_sklejka_list=[line_list1,line_list1a,line_list2,line_list3,line_list4,line_list4a,line_list5,line_list5a,line_list6,line_list7]
+        if has_legacy:
+            try:
+                with open(self.legacy_file,'rb') as file:
+                    legacy_payload=ZstdDecompressor().decompress(file.read())
+                try:
+                    legacy_data=unpackb(legacy_payload)
+                except Exception:
+                    try:
+                        legacy_data=pickle_loads(legacy_payload)
+                    except Exception:
+                        legacy_data=json_loads(legacy_payload.decode('utf-8'))
+                self.cfg=self._validate(legacy_data)
+            except Exception as e:
+                l_error('cannot read legacy config %s: %s',self.legacy_file,e)
             else:
-                line_list1 =  ['0','*.7z,*.zip,*.bz2,*.xz,*.z,*.gzip,*.iso,*.rar,*.arj,*.lzh,*.lzma,*.vdi,*.vhd','','','7z','l %','0','10','0']
-                line_list2 =  ['0','*.txt,*.nfo,*.url,*.sh,*.bat','1','256kB','cat','%','0','5','0']
-                line_list3 =  ['0','*.pls,*.m3u,*.cue,*.plp,*.m3u8,*.mpcpl,*.srt,*.sub,*.inf','','','cat','%','0','5','0']
-                line_list4 =  ['0','*.aac,*.ac3,*.aiff,*.dts,*.dtshd,*.flac,*.h261,*.h263,*.h264,*.iff,*.m4v,*.matroska,*.mpc,*.mp3,*.mp4,*.mpeg,*.mkv,*.ts,*.ogg,*.wav,*.wv,*.avi','','','ffprobe','-hide_banner %','0','5','0']
-                line_list5 =  ['0','*.jpg','','','exif','%','0','5','0']
-                line_list6 =  ['0','*.tar,*.tgz,*.tar.gz,*.tar.bz2,*.tbz,*.tar.xz','','','tar','tvf %','0','60','0']
-                line_list7 =  ['0','*.pdf','','','pdftotext','-f 0 -l 3 -layout % -','0','10','0']
+                migration_error=self.write()
+                if migration_error is None:
+                    try:
+                        send2trash_delete(self.legacy_file)
+                    except Exception as e:
+                        l_error('cannot remove migrated config %s: %s',self.legacy_file,e)
+                return
 
-                cde_sklejka_list=[line_list1,line_list2,line_list3,line_list4,line_list5,line_list6,line_list7]
-            self.set(CFG_KEY_CDE_SETTINGS,cde_sklejka_list)
-            self.write()
+        if has_config or has_legacy:
+            self.cfg={}
+            return
+
+        l_warning('no config file: %s',self.file)
+        l_info('setting defaults')
+        #use,mask,smin,smax,exe,pars,shell,timeout,crc
+
+        if windows:
+            line_list1  = ['0','*.7z,*.zip,*.bz2,*.xz,*.z,*.gzip,*.iso,*.rar,*.arj,*.lzh,*.lzma,*.vdi,*.vhd','','','C:\\Program Files\\7-Zip\\7z.exe','l %','0','10','0']
+            line_list1a = ['0','*.rar','','','C:\\Program Files\\WinRAR\\UnRAR.exe','l %','0','10','0']
+            line_list2 =  ['0','*.txt,*.nfo,*.url,*.sh,*.bat','1','256kB','more %','','1','5','0']
+            line_list3 =  ['0','*.pls,*.m3u,*.cue,*.plp,*.m3u8,*.mpcpl,*.srt,*.sub,*.inf','','','more %','','1','5','0']
+            line_list4 =  ['0','*.aac,*.ac3,*.aiff,*.dts,*.dtshd,*.flac,*.h261,*.h263,*.h264,*.iff,*.m4v,*.matroska,*.mpc,*.mp3,*.mp4,*.mpeg,*.mkv,*.ts,*.ogg,*.wav,*.wv,*.avi','','','ffprobe.exe','-hide_banner %','0','5','0']
+            line_list4a = ['0','*.mp3,*.mp4,*.mpeg,*.mkv','','','MediaInfo.exe','%','0','5','0']
+            line_list5 =  ['0','*.jpg','','','exiftool.exe','%','0','5','0']
+            line_list5a = ['0','*.exe','','','exiftool.exe','%','0','5','0']
+            line_list6 =  ['0','*.tar,*.tgz,*.tar.gz,*.tar.bz2,*.tbz,*.tar.xz','','','tar','tvf %','0','60','0']
+            line_list7 =  ['0','*.pdf','','','pdftotext.exe','-f 0 -l 3 -layout % -','0','10','0']
+
+            cde_sklejka_list=[line_list1,line_list1a,line_list2,line_list3,line_list4,line_list4a,line_list5,line_list5a,line_list6,line_list7]
+        else:
+            line_list1 =  ['0','*.7z,*.zip,*.bz2,*.xz,*.z,*.gzip,*.iso,*.rar,*.arj,*.lzh,*.lzma,*.vdi,*.vhd','','','7z','l %','0','10','0']
+            line_list2 =  ['0','*.txt,*.nfo,*.url,*.sh,*.bat','1','256kB','cat','%','0','5','0']
+            line_list3 =  ['0','*.pls,*.m3u,*.cue,*.plp,*.m3u8,*.mpcpl,*.srt,*.sub,*.inf','','','cat','%','0','5','0']
+            line_list4 =  ['0','*.aac,*.ac3,*.aiff,*.dts,*.dtshd,*.flac,*.h261,*.h263,*.h264,*.iff,*.m4v,*.matroska,*.mpc,*.mp3,*.mp4,*.mpeg,*.mkv,*.ts,*.ogg,*.wav,*.wv,*.avi','','','ffprobe','-hide_banner %','0','5','0']
+            line_list5 =  ['0','*.jpg','','','exif','%','0','5','0']
+            line_list6 =  ['0','*.tar,*.tgz,*.tar.gz,*.tar.bz2,*.tbz,*.tar.xz','','','tar','tvf %','0','60','0']
+            line_list7 =  ['0','*.pdf','','','pdftotext','-f 0 -l 3 -layout % -','0','10','0']
+
+            cde_sklejka_list=[line_list1,line_list2,line_list3,line_list4,line_list5,line_list6,line_list7]
+        self.set(CFG_KEY_CDE_SETTINGS,cde_sklejka_list)
+        self.write()
 
     def set(self,key,val):
         self.cfg[key]=val
@@ -664,7 +731,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_org_label['#0']=STR('Name')
         self_org_label['size_h']=STR('Size')
         self_org_label['ctime_h']=STR('Time')
-        self_org_label['free_h']=STR('Available')
+        self_org_label['free_h']=STR('Free')
 
         tree["columns"]=('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
         tree["displaycolumns"]=tuple(

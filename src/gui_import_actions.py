@@ -119,8 +119,11 @@ class GuiImportActionsMixin:
             if self.entry_ask_dialog.res_bool:
                 alias = self.entry_ask_dialog.entry_val.get()
                 if alias:
-                    librer_core.alias_record_name(self.current_record,alias)
-                    self.tree.item(item,text=alias)
+                    alias_error=librer_core.alias_record_name(self.current_record,alias)
+                    if alias_error:
+                        self.info_dialog_on_main.show(STR('Alias record name failed.'),alias_error)
+                    else:
+                        self.tree.item(item,text=alias)
         elif self.current_group and is_group:
             self.get_entry_ask_dialog().show(STR('Rename group'),STR("Group") + f" '{self.current_group}' " + STR("rename") + " :",self.current_group)
 
@@ -715,7 +718,17 @@ class GuiImportActionsMixin:
 
         postfix = STR('to group:') + str(group) if group else ''
 
-        if import_filenames := askopenfilenames(initialdir=self.last_dir,parent = self.main,title=STR('Choose record files to import') + ' ' + postfix, defaultextension=".dat",filetypes=[(STR("Dat Files"),"*.dat"),(STR("All Files"),"*")]):
+        if import_filenames := askopenfilenames(
+            initialdir=self.last_dir,
+            parent=self.main,
+            title=STR('Choose record files to import') + ' ' + postfix,
+            defaultextension=RECORD_FILE_EXTENSION,
+            filetypes=[
+                (STR('Librer record files'),f'*{RECORD_FILE_EXTENSION}'),
+                (STR('Legacy record files'),'*.dat'),
+                (STR('All Files'),'*'),
+            ],
+        ):
             self.last_dir = dirname(import_filenames[0])
             compression_level = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
             progress_events = Queue()
@@ -800,8 +813,28 @@ class GuiImportActionsMixin:
     @block
     def record_export(self):
         if self.current_record:
-            initial_file = f'record{safe_filename(self.current_record.header.label)}.dat'
-            if export_file_path := asksaveasfilename(initialdir=self.last_dir,parent = self.main, initialfile = initial_file,defaultextension=".dat",filetypes=[(STR("Dat Files"),"*.dat"),(STR("All Files"),"*")]):
+            initial_file=make_record_filename('export',self.current_record.header.label)
+            if export_file_path := asksaveasfilename(
+                initialdir=self.last_dir,
+                parent=self.main,
+                initialfile=initial_file,
+                defaultextension=RECORD_FILE_EXTENSION,
+                filetypes=[
+                    (STR('Librer record files'),f'*{RECORD_FILE_EXTENSION}'),
+                    (STR('All Files'),'*'),
+                ],
+            ):
+                selected_stem=path_splitext(basename(export_file_path))[0]
+                if RECORD_FILENAME_TIMESTAMP_RE.match(selected_stem):
+                    export_file_path=path_join(
+                        dirname(export_file_path),
+                        selected_stem+RECORD_FILE_EXTENSION,
+                    )
+                else:
+                    export_file_path=path_join(
+                        dirname(export_file_path),
+                        make_record_filename('export',selected_stem),
+                    )
                 self.last_dir = dirname(export_file_path)
 
                 self.status(STR('Exporting record...'),do_log=False)

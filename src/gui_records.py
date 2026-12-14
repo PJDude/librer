@@ -163,20 +163,20 @@ class GuiRecordsMixin:
         self.last_dir = path_to_scan_from_entry
 
         new_label = self.scan_label_entry_var.get()
-        new_label_filename=safe_filename(new_label)
 
         self.main_update()
 
         #############################
         self_progress_dialog_on_scan = self.progress_dialog_on_scan = self.get_progress_dialog_on_scan()
-        self_progress_dialog_on_scan_lab = self_progress_dialog_on_scan.lab
         self_progress_dialog_on_scan_area_main_update = self_progress_dialog_on_scan.area_main.update
 
         self_progress_dialog_on_scan_progr1var = self_progress_dialog_on_scan.progr1var
         self_progress_dialog_on_scan_progr2var = self_progress_dialog_on_scan.progr2var
+        self_progress_dialog_on_scan_progr3var = self_progress_dialog_on_scan.progr3var
 
         self_progress_dialog_on_scan_lab_r1_config = self_progress_dialog_on_scan.lab_r1.config
         self_progress_dialog_on_scan_lab_r2_config = self_progress_dialog_on_scan.lab_r2.config
+        self_progress_dialog_on_scan_lab_r3_config = self_progress_dialog_on_scan.lab_r3.config
 
         str_self_progress_dialog_on_scan_abort_button = str(self_progress_dialog_on_scan.abort_button)
         str_self_progress_dialog_on_scan_abort_single_button = str(self_progress_dialog_on_scan.abort_single_button)
@@ -216,11 +216,13 @@ class GuiRecordsMixin:
         self_progress_dialog_on_scan_lab_r1_config(text='- - - -')
         self_progress_dialog_on_scan_progr2var.set(0)
         self_progress_dialog_on_scan_lab_r2_config(text='- - - -')
+        self_progress_dialog_on_scan_progr3var.set(0)
+        self_progress_dialog_on_scan_lab_r3_config(text='')
 
         wait_var=BooleanVar()
         wait_var.set(False)
 
-        self_progress_dialog_on_scan_lab[2].configure(image='',text='')
+        self_progress_dialog_on_scan_update_lab_text(2,'')
 
         any_cde_enabled=False
         cde_sklejka_list=[]
@@ -292,7 +294,7 @@ class GuiRecordsMixin:
         except Exception as e:
             print(e)
         else:
-            creation_thread=Thread(target=lambda : librer_core.create_new_record(self.temp_dir,self.single_record_show_schedule,new_label_filename,group),daemon=True)
+            creation_thread=Thread(target=lambda : librer_core.create_new_record(self.temp_dir,self.single_record_show_schedule,new_label,group),daemon=True)
             creation_thread.start()
 
             creation_thread_is_alive = creation_thread.is_alive
@@ -301,9 +303,11 @@ class GuiRecordsMixin:
 
             self_progress_dialog_on_scan_progr1var_set = self.progress_dialog_on_scan.progr1var.set
             self_progress_dialog_on_scan_progr2var_set = self.progress_dialog_on_scan.progr2var.set
+            self_progress_dialog_on_scan_progr3var_set = self.progress_dialog_on_scan.progr3var.set
 
             self_progress_dialog_on_scan_lab_r1_config = self.progress_dialog_on_scan.lab_r1.config
             self_progress_dialog_on_scan_lab_r2_config = self.progress_dialog_on_scan.lab_r2.config
+            self_progress_dialog_on_scan_lab_r3_config = self.progress_dialog_on_scan.lab_r3.config
 
             update_once=True
 
@@ -318,6 +322,33 @@ class GuiRecordsMixin:
             self_main_wait_variable = self.main.wait_variable
 
             self_get_hg_ico = self.get_hg_ico
+
+            def update_compression_progress_labels(message):
+                formatted_message=self.format_progress_message(message)
+                message_lines=formatted_message.splitlines()
+                stage_name=message_lines[0] if message_lines else ''
+                numbers=''
+                percentage=''
+                if len(message_lines)>1:
+                    progress_line=message_lines[1]
+                    numbers,percent_separator,percent_value=progress_line.rpartition(' (')
+                    if percent_separator and percent_value.endswith(')'):
+                        percentage=percent_value[:-1]
+                    else:
+                        numbers=progress_line
+
+                self_progress_dialog_on_scan_update_lab_text(0,stage_name)
+                self_progress_dialog_on_scan_update_lab_text(1,numbers)
+                self_progress_dialog_on_scan_update_lab_text(3,'')
+                self_progress_dialog_on_scan_update_lab_text(4,'')
+                try:
+                    compression_percent=float(percentage.rstrip('%')) if percentage else 0
+                except ValueError:
+                    compression_percent=0
+                compression_percent=max(0,min(100,compression_percent))
+                self_progress_dialog_on_scan_progr3var_set(compression_percent)
+                self_progress_dialog_on_scan_lab_r3_config(text=f'{compression_percent:.2f}%' if percentage else '')
+                return formatted_message
 
             self_tooltip_message[str_self_progress_dialog_on_scan_abort_button]=STR('If you abort at this stage,\nData record will not be created.')
             self_configure_tooltip(str_self_progress_dialog_on_scan_abort_button)
@@ -429,8 +460,8 @@ class GuiRecordsMixin:
                         change4 = False
                         self_progress_dialog_on_scan.abort_button.configure(state='disabled')
                         self_progress_dialog_on_scan.abort_single_button.configure(state='disabled')
-                        info_line=self.format_progress_message(librer_core.stdout_info_line_current)
-                        change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
+                        info_line=update_compression_progress_labels(librer_core.stdout_info_line_current)
+                        change0=False
                         self.status(
                             f'{STR("Creating new data record (compression)")} — {info_line.replace(chr(10)," | ")}',
                             do_log=False,
@@ -459,7 +490,10 @@ class GuiRecordsMixin:
                     else :
                         if now>time_to_show_busy_sign:
                             if librer_core.stage in (2,4):
-                                change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
+                                if librer_core.stage==4:
+                                    update_compression_progress_labels(librer_core.stdout_info_line_current)
+                                else:
+                                    change0=self_progress_dialog_on_scan_update_lab_text(0,info_line)
                             elif librer_core.stage==3:
                                 change0=self_progress_dialog_on_scan_update_lab_text(0,STR('Saving record...'))
                             elif len(librer_core.stdout_info_line_current)>50:
@@ -534,6 +568,7 @@ class GuiRecordsMixin:
         option_var.set(False)
         option_cb.grid()
         dialog.duplicate_prompt_decision=False
+        remember_geometry=dialog.remember_geometry
 
         def keep_existing_records():
             dialog.res_bool=False
@@ -544,11 +579,13 @@ class GuiRecordsMixin:
         dialog.ok_button.configure(text=STR('Replace all'))
         dialog.cancel_button.configure(text=STR('Keep all'),command=keep_existing_records)
         try:
+            dialog.remember_geometry=False
             dialog.show(STR('Replace records with the same scanned path?'),message)
             replace_old_records=dialog.res_bool
             decision_made=dialog.res_bool or dialog.duplicate_prompt_decision
             disable_future_prompt=option_var.get() if decision_made else False
         finally:
+            dialog.remember_geometry=remember_geometry
             option_cb.grid_remove()
             dialog.label.configure(wraplength=0)
             dialog.ok_button.configure(text='OK')

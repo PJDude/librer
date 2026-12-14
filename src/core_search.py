@@ -32,11 +32,11 @@ from core_base import *
 
 
 class LibrerCoreSearchMixin:
-    def create_new_record(self,temp_dir,update_callback,new_label_filename,group=None):
+    def create_new_record(self,temp_dir,update_callback,new_label,group=None):
         self.log.info('create_new_record')
         self_log_info = self.log.info
 
-        new_file_path = path_join(self.db_dir,f're.{int(time())}{new_label_filename}.dat')
+        new_file_path=path_join(self.db_dir,make_record_filename('scan',new_label))
 
         command = list(self.record_exe)
         command.append('create')
@@ -150,15 +150,17 @@ class LibrerCoreSearchMixin:
                                     self.stdout_compression_total_bytes=0
                                     self.stdout_info_line_current=f'Serializing {component} ...'
                                 elif phase=='start':
-                                    if len(val)!=4 or not isinstance(val[3],(int,float)):
+                                    if len(val) not in (4,5) or not isinstance(val[3],(int,float)) or (len(val)==5 and not isinstance(val[4],(int,float))):
                                         self_log_info(f'ERROR INVALID COMPRESSION START:{val!r}')
                                         continue
                                     self.stdout_compression_component=component
                                     self.stdout_compression_total_bytes=int(val[3])
                                     total_bytes=self.stdout_compression_total_bytes
+                                    current_bytes=int(val[4]) if len(val)==5 else 0
+                                    percent=(current_bytes*100/total_bytes) if total_bytes else 0
                                     self.stdout_info_line_current=(
                                         f'Compressing {component}\n'
-                                        f'{bytes_to_str(0)} / {bytes_to_str(total_bytes)} (0.00%)'
+                                        f'{bytes_to_str(current_bytes)} / {bytes_to_str(total_bytes)} ({percent:.2f}%)'
                                     )
                                 elif phase=='progress':
                                     if len(val)!=5 or component!=self.stdout_compression_component:

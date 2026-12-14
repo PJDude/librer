@@ -71,6 +71,7 @@ DATA_FORMAT_VERSION_CURRENT_LAYOUT=(DATA_FORMAT_VERSION_OLDER,DATA_FORMAT_VERSIO
 ZSTD_MAX_COMPRESSION_LEVEL=22
 ZSTD_COMPRESSION_JOB_SIZE=2*1024*1024
 ZSTD_COMPRESSION_PROGRESS_SIZE=1024*1024
+ZSTD_COMPRESSION_PROGRESS_POLL_INTERVAL=0.02
 ZSTD_COMPRESSION_PROGRESS_WINDOW_LOG=23
 ZSTD_COMPRESSION_PROGRESS_SEGMENT_SIZE=1<<ZSTD_COMPRESSION_PROGRESS_WINDOW_LOG
 ZSTD_COMPRESSION_PENDING_LIMIT=min(8,max(4,cpu_count() or 1))*ZSTD_COMPRESSION_PROGRESS_SEGMENT_SIZE
@@ -115,12 +116,13 @@ def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None)
     frame_progression=getattr(compressor,'frame_progression',None)
     cancelled=False
     try:
-        with compressor.stream_writer(
+        stream=compressor.stream_writer(
             output,
             size=data_size,
             write_size=ZSTD_COMPRESSION_PROGRESS_SIZE,
             closefd=False,
-        ) as stream:
+        )
+        try:
             for start in range(0,data_size,ZSTD_COMPRESSION_JOB_SIZE):
                 end=min(start+ZSTD_COMPRESSION_JOB_SIZE,data_size)
                 stream.write(data_view[start:end])
@@ -131,7 +133,7 @@ def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None)
                         if cancel_check and cancel_check():
                             cancelled=True
                             break
-                        sleep(0.1)
+                        sleep(ZSTD_COMPRESSION_PROGRESS_POLL_INTERVAL)
                         consumed=min(data_size,int(frame_progression()[1]))
                         report_progress(consumed)
                     if cancelled:
@@ -141,17 +143,27 @@ def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None)
                 if cancel_check and cancel_check():
                     cancelled=True
                     break
-            while (
-                not cancelled
-                and frame_progression
-                and progress_callback
-                and data_size-int(frame_progression()[1])>ZSTD_COMPRESSION_PROGRESS_SEGMENT_SIZE
-            ):
-                if cancel_check and cancel_check():
-                    cancelled=True
-                    break
-                sleep(0.1)
-                report_progress(frame_progression()[1])
+        finally:
+            if frame_progression and progress_callback:
+                close_errors=[]
+
+                def close_stream():
+                    try:
+                        stream.close()
+                    except Exception as close_error:
+                        close_errors.append(close_error)
+
+                close_thread=Thread(target=close_stream)
+                close_thread.start()
+                while close_thread.is_alive():
+                    consumed=min(data_size,int(frame_progression()[1]))
+                    report_progress(consumed)
+                    sleep(ZSTD_COMPRESSION_PROGRESS_POLL_INTERVAL)
+                close_thread.join()
+                if close_errors:
+                    raise close_errors[0]
+            else:
+                stream.close()
     except Exception:
         if cancel_check and cancel_check():
             cancelled=True
@@ -164,7 +176,8 @@ def compress_zstd_data(compressor,data,progress_callback=None,cancel_check=None)
     return output.getvalue()
 
 REPOS_INFO_FILE_OLD="repo.dat"
-REPOS_INFO_FILE="librer_rep.dat"
+REPOS_INFO_FILE_LEGACY="librer_rep.dat"
+REPOS_INFO_FILE="repository.json"
 
 SCAN_JSON_FILE = 'librer.create.json'
 SEARCH_DAT_FILE = 'librer.search.json'
@@ -242,7 +255,11 @@ def kill_subprocess( subproc,print_func=lambda x,force=None : print(x) ):
     except Exception as ke:
         print_func( ('error',f'kill_subprocess error: {ke}'),True )
 
-def compress_with_header_update(header,data,compression,datalabel,zip_file,write_raw=False,progress_callback=None,compressor=None,cancel_check=None):
+def compress_with_header_update(
+    header,data,compression,datalabel,zip_file,write_raw=False,
+    progress_callback=None,compressor=None,cancel_check=None,
+    serialized_data=None,serialization_time=0,
+):
     try:
         filelabel=datalabel if datalabel else "HEADER"
         tablabel=datalabel if datalabel else "header"
@@ -252,7 +269,7 @@ def compress_with_header_update(header,data,compression,datalabel,zip_file,write
             data_to_pack={key:value for key,value in data.items() if key not in occupancy_header_fields}
 
         t0 = perf_counter()
-        data_ser_mp = packb(data_to_pack)
+        data_ser_mp = serialized_data if serialized_data is not None else packb(data_to_pack)
         data_ser_compr = compress_zstd_data(
             compressor or make_zstd_compressor(compression),
             data_ser_mp,
@@ -260,7 +277,7 @@ def compress_with_header_update(header,data,compression,datalabel,zip_file,write
             cancel_check if datalabel else None,
         ) if datalabel else data_ser_mp
         t1 = perf_counter()
-        tdiff=t1-t0
+        tdiff=serialization_time+(t1-t0)
 
         header.compression_time[tablabel] = tdiff
 
@@ -310,6 +327,19 @@ def safe_filename(text, max_length = 64):
 
     except Exception as e:
         return ''
+
+RECORD_FILE_EXTENSION='.librer'
+RECORD_FILENAME_TIMESTAMP_RE=re_compile(r'^\d+(?:\.|$)')
+
+def make_record_filename(*components):
+    timestamp=str(int(time()))
+    safe_components=[]
+    for component in components:
+        safe_component=safe_filename(str(component)).strip('.')
+        if safe_component:
+            safe_components.append(safe_component)
+    suffix='.'+'.'.join(safe_components) if safe_components else ''
+    return f'{timestamp}{suffix}{RECORD_FILE_EXTENSION}'
 
 CREATION_CODE = 0
 EXPORT_CODE = 1

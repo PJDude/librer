@@ -128,7 +128,7 @@ class LibrerCoreImportMixin:
 
         self.build_imported_fs(new_record,imported_entries)
 
-        new_file_path = sep.join([self.db_dir,f'vvv.{int(time())}.{postfix}{safe_filename(volumename)}.dat'])
+        new_file_path=path_join(self.db_dir,make_record_filename('import-vvv',postfix,volumename))
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -177,9 +177,7 @@ class LibrerCoreImportMixin:
         new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
         self.build_imported_fs(new_record,self.caf_flat_entries(caf_names_dict))
 
-        label_filename=safe_filename(label)
-
-        new_file_path = sep.join([self.db_dir,f'caf.{int(time())}.{postfix}{label_filename}.dat'])
+        new_file_path=path_join(self.db_dir,make_record_filename('import-cathy',postfix,label))
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -228,9 +226,7 @@ class LibrerCoreImportMixin:
         new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
         self.build_imported_fs(new_record,self.caf_flat_entries_multi(caf_names_dict_dict))
 
-        label_filename=safe_filename(label)
-
-        new_file_path = sep.join([self.db_dir,f'caf.{int(time())}{label_filename}.dat'])
+        new_file_path=path_join(self.db_dir,make_record_filename('import-cathy',label))
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -302,9 +298,7 @@ class LibrerCoreImportMixin:
             imported_entries.append((path,size,is_dir,is_file,is_symlink,is_bind,mtime,cd_index,bool(cd)))
         self.build_imported_fs(new_record,imported_entries)
 
-        label_filename=safe_filename(label)
-
-        new_file_path = sep.join([self.db_dir,f'wii.{int(time())}.{postfix}{label_filename}.dat'])
+        new_file_path=path_join(self.db_dir,make_record_filename('import-wii',postfix,label))
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -352,10 +346,10 @@ class LibrerCoreImportMixin:
                         header=loads(ZstdDecompressor().decompress(header_ser_compr))
                         legacy_format=True
 
-                    new_file_path = sep.join([
+                    new_file_path=path_join(
                         self.db_dir,
-                        f'imp.{int(time())}.{import_index}{safe_filename(header.label)}.dat'
-                    ])
+                        make_record_filename('import',import_index,header.label),
+                    )
                     record_name=header.label or basename(import_file)
 
                     if header.data_format_version not in (*DATA_FORMAT_VERSION_CURRENT_LAYOUT,DATA_FORMAT_VERSION_OLD):

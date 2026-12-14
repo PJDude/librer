@@ -90,7 +90,7 @@ class LibrerCoreRecordOpsMixin:
         progress_callback=progress_callback or (lambda message: None)
 
         messages = []
-        new_file_path = sep.join([self.db_dir,f're.{int(time()*1000000)}{safe_filename(new_label)}.dat'])
+        new_file_path=path_join(self.db_dir,make_record_filename('repack',new_label))
         new_record=None
         filesystem_was_loaded=bool(getattr(record,'decompressed_filestructure',False))
         customdata_was_loaded=bool(getattr(record,'decompressed_customdata',False))

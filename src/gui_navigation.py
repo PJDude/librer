@@ -1674,15 +1674,19 @@ class GuiNavigationMixin:
             dialog.show(STR('Delete selected group ?'), STR('group: ') + group + '\n\n' + STR('(Records assigned to group will remain untouched)'))
 
             if dialog.res_bool:
-                for record_filename in librer_core.groups[group]:
+                group_filenames=tuple(librer_core.groups[group])
+                remove_error=librer_core.remove_group(group)
+                if remove_error:
+                    self.info_dialog_on_main.show(STR('Delete failed.'),remove_error)
+                    return
+
+                for record_filename in group_filenames:
                     if record_filename in self.record_filename_to_record:
                         record = self.record_filename_to_record[record_filename]
                         record_item = self.record_to_item[record]
                         self.tree.move(record_item,'',0)
                     else:
                         print(f'zombie record filename: {record_filename}')
-
-                librer_core.remove_group(group)
 
                 tree.delete(self.group_to_item[group])
 
@@ -1721,8 +1725,11 @@ class GuiNavigationMixin:
             current = prev_group = librer_core.get_record_group(record)
             #print(f'{current=}')
 
-            dial = self.get_assign_to_group_dialog()
             values = list(librer_core.groups.keys())
+            if not values:
+                return
+
+            dial = self.get_assign_to_group_dialog()
             dial.combobox.configure(values=values)
 
             size=record.header.sum_size

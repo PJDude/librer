@@ -2719,6 +2719,14 @@ class LANGUAGES:
             'it': 'Mostra o nascondi la colonna della dimensione\nnell’elenco dei record.',
             'fr': 'Afficher ou masquer la colonne de taille\ndans la liste des enregistrements.'
         },
+        'Show or hide the free-space column\nin the record list.': {
+            'pl': 'Pokaż lub ukryj kolumnę wolnego miejsca\nna liście rekordów.',
+            'es': 'Muestra u oculta la columna de espacio libre\nen la lista de registros.',
+            'ru': 'Показывать или скрывать столбец свободного места\nв списке записей.',
+            'de': 'Die Spalte für freien Speicherplatz in der Datensatzliste\nanzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi la colonna dello spazio libero\nnell’elenco dei record.',
+            'fr': 'Afficher ou masquer la colonne d’espace libre\ndans la liste des enregistrements.'
+        },
         'Default compression for new records from scans and imports.\nHigher levels make records smaller, but take longer to save.': {
             'pl': 'Domyślna kompresja nowych rekordów ze skanowania\ni importu. Wyższy poziom zmniejsza pliki, ale\nwydłuża ich zapisywanie.',
             'es': 'Compresión predeterminada de registros nuevos\ncreados al escanear o importar. Un nivel mayor reduce\nel tamaño, pero tarda más en guardar.',
@@ -2911,6 +2919,14 @@ class LANGUAGES:
             'it': 'Mostra la colonna «Ora»',
             'fr': 'Afficher la colonne « Heure »'
         },
+        "Show 'Free' column": {
+            'pl': 'Pokaż kolumnę „Wolne”',
+            'es': 'Mostrar la columna «Libre»',
+            'ru': 'Показывать столбец «Свободно»',
+            'de': 'Spalte „Frei“ anzeigen',
+            'it': 'Mostra la colonna «Libero»',
+            'fr': 'Afficher la colonne « Libre »'
+        },
         'Show help tooltips': {
             'pl': 'Pokazuj podpowiedzi pomocy',
             'es': 'Mostrar sugerencias de ayuda',
@@ -3023,13 +3039,13 @@ class LANGUAGES:
             'it': 'Spazio libero',
             'fr': 'Espace libre',
         },
-        'Available': {
-            'pl': 'Dostępne',
-            'es': 'Disponible',
-            'ru': 'Доступно',
-            'de': 'Verfügbar',
-            'it': 'Disponibile',
-            'fr': 'Disponible',
+        'Free': {
+            'pl': 'Wolne',
+            'es': 'Libre',
+            'ru': 'Свободно',
+            'de': 'Frei',
+            'it': 'Libero',
+            'fr': 'Libre',
         },
         'Filesystem items': {
             'pl': 'Elementy systemu plików',

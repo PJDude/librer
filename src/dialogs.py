@@ -66,6 +66,7 @@ class GenericDialog:
 
         self.parent=parent
         self.geometry_key=geometry_key
+        self.remember_geometry=True
         try:
             self.geometry_config=self.parent._root().dialog_geometry_config
         except Exception:
@@ -132,7 +133,7 @@ class GenericDialog:
         return f'{self.__class__.__name__}:{parent_title}:{self.widget.title()}'
 
     def get_saved_geometry(self):
-        if not self.geometry_config:
+        if not self.remember_geometry or not self.geometry_config:
             return None
         geometry_map=self.geometry_config.cfg.get(GEOMETRY_CONFIG_KEY,{})
         geometry=geometry_map.get(self.get_geometry_key()) if isinstance(geometry_map,dict) else None
@@ -143,7 +144,7 @@ class GenericDialog:
         return geometry
 
     def save_geometry(self):
-        if not self.geometry_config:
+        if not self.remember_geometry or not self.geometry_config:
             return
         geometry_map=self.geometry_config.cfg.get(GEOMETRY_CONFIG_KEY,{})
         if not isinstance(geometry_map,dict):
@@ -307,17 +308,34 @@ class LabelDialogQuestion(_DialogOkAction, LabelDialog):
         super().show(title,message)
 
 class ProgressDialog(GenericDialog):
-    def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=550,min_height=120,ShowProgress=True):
+    MESSAGE_LINE_WIDTH=72
+    MESSAGE_ICON_HEIGHT=32
+
+    def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=550,min_height=200,ShowProgress=True,ShowCompressionProgress=False):
         super().__init__(parent,icon,bg_color,'',pre_show,post_close,min_width,min_height)
 
         self.lab={}
         self.prev_text={}
         self.prev_image={}
         for i in range(5):
-            self.lab[i] = Label(self.area_main, text='',justify='center',bg=self.bg_color)
-            self.lab[i].grid(row=i+1,column=0,padx=5)
+            self.lab[i] = Label(
+                self.area_main,
+                text='',
+                width=self.MESSAGE_LINE_WIDTH,
+                height=1,
+                justify='center',
+                anchor='center',
+                wraplength=0,
+                bg=self.bg_color,
+            )
+            self.lab[i].grid(row=i+1,column=0,padx=5,sticky='news' if i==2 else 'ew')
             self.prev_text[i]=''
             self.prev_image[i]=None
+            self.area_main.grid_rowconfigure(
+                i+1,
+                weight=0,
+                minsize=self.MESSAGE_ICON_HEIGHT if i==2 else 0,
+            )
 
         self.abort_button=Button(self.area_buttons, text='Abort', width=10,command=lambda : self.hide() )
         self.abort_single_button=Button(self.area_buttons, text='Abort single file', width=10,command=lambda : self.hide() )
@@ -328,16 +346,17 @@ class ProgressDialog(GenericDialog):
         frame_0=Frame(self.area_main,bg=self.bg_color)
         if ShowProgress:
             frame_0.grid(row=0, column=0, sticky='news')
+            self.area_main.grid_rowconfigure(0,weight=0)
 
         self.progr1var = DoubleVar()
         self.progr1=Progressbar(frame_0,orient='horizontal',length=100, mode='determinate',variable=self.progr1var)
         self.progr1.grid(row=0,column=1,padx=1,pady=4,sticky='news')
 
-        self.lab_l1=Label(frame_0,width=22,bg=self.bg_color)
+        self.lab_l1=Label(frame_0,width=22,height=1,bg=self.bg_color)
         self.lab_l1.grid(row=0,column=0,padx=1,pady=4)
         self.lab_l1.config(text='l1')
 
-        self.lab_r1=Label(frame_0,width=22,bg=self.bg_color)
+        self.lab_r1=Label(frame_0,width=22,height=1,bg=self.bg_color)
         self.lab_r1.grid(row=0,column=2,padx=1,pady=4)
         self.lab_r1.config(text='r1')
 
@@ -345,13 +364,22 @@ class ProgressDialog(GenericDialog):
         self.progr2=Progressbar(frame_0,orient='horizontal',length=100, mode='determinate',variable=self.progr2var)
         self.progr2.grid(row=1,column=1,padx=1,pady=4,sticky='news')
 
-        self.lab_l2=Label(frame_0,width=22,bg=self.bg_color)
+        self.lab_l2=Label(frame_0,width=22,height=1,bg=self.bg_color)
         self.lab_l2.grid(row=1,column=0,padx=1,pady=4)
         self.lab_l2.config(text='l2')
 
-        self.lab_r2=Label(frame_0,width=22,bg=self.bg_color)
+        self.lab_r2=Label(frame_0,width=22,height=1,bg=self.bg_color)
         self.lab_r2.grid(row=1,column=2,padx=1,pady=4)
         self.lab_r2.config(text='r2')
+
+        self.progr3var=DoubleVar()
+        self.progr3=Progressbar(frame_0,orient='horizontal',length=100,mode='determinate',variable=self.progr3var)
+        self.lab_l3=Label(frame_0,width=22,height=1,bg=self.bg_color)
+        self.lab_r3=Label(frame_0,width=22,height=1,bg=self.bg_color)
+        if ShowCompressionProgress:
+            self.progr3.grid(row=2,column=1,padx=1,pady=4,sticky='news')
+            self.lab_l3.grid(row=2,column=0,padx=1,pady=4)
+            self.lab_r3.grid(row=2,column=2,padx=1,pady=4)
 
         frame_0.grid_columnconfigure(1, weight=1)
 
@@ -367,15 +395,22 @@ class ProgressDialog(GenericDialog):
         if image != self.prev_image[i]:
             self.prev_image[i]=image
             self.prev_text[i]='xx'
-            self.lab[i].configure(text='',image=image)
+            self.lab[i].configure(
+                text='',
+                image=image,
+                height=max(self.MESSAGE_ICON_HEIGHT,image.height()) if i==2 else 1,
+            )
             return True
         return False
 
     def update_lab_text(self,i,text):
+        text=str(text).replace('\r',' ').replace('\n',' | ')
+        if len(text)>self.MESSAGE_LINE_WIDTH:
+            text=text[:self.MESSAGE_LINE_WIDTH-1]+'…'
         if text != self.prev_text[i]:
             self.prev_text[i]=text
             self.prev_image[i]=None
-            self.lab[i].configure(image='',text=text)
+            self.lab[i].configure(image='',text=text,height=1)
             return True
         return False
 
