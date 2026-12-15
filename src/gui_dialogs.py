@@ -2083,7 +2083,7 @@ class GuiDialogsMixin:
                 bd=0,
                 relief='flat',
                 cursor='arrow',
-                font=(preferred_fixed_width_font(), 10),
+                font=(courier_font(self.main), 10),
             )
             self.about_dialog.bind_copy_shortcuts(about_label)
             about_label.pack(expand=1,fill='both')
@@ -2096,7 +2096,8 @@ class GuiDialogsMixin:
                 if star_start:
                     star_end = about_label.index(f'{star_start}+{len(star_line)} chars')
                     about_label.tag_add(star_line,star_start,star_end)
-                    about_label.tag_configure(star_line,foreground='#B87333',font=(preferred_fixed_width_font(),10,'bold'))
+                    star_font = 'TkDefaultFont' if os_name == 'nt' else courier_font(self.main)
+                    about_label.tag_configure(star_line,foreground='#B87332',font=(star_font,10,'bold'))
 
             self.about_star_label = about_label
             self.about_star_tags = (star_request1, star_request2)
@@ -2147,18 +2148,16 @@ class GuiDialogsMixin:
             frame1.grid(row=0,column=0,sticky='news',padx=4,pady=4)
             self.license_dialog.area_main.grid_rowconfigure(0, weight=1)
 
-            lab_courier=Label(frame1,text=self.license,bg=self.bg_color,justify='center')
+            lab_courier=Label(
+                frame1,
+                text=self.license,
+                bg=self.bg_color,
+                justify='center',
+                font=(courier_font(self.main), 10),
+            )
             lab_courier.pack(expand=1,fill='both')
 
             self.license_dialog_created = True
-
-            try:
-                lab_courier.configure(font=(preferred_fixed_width_font(), 10))
-            except:
-                try:
-                    lab_courier.configure(font=('TkFixedFont', 10))
-                except:
-                    pass
 
         return self.license_dialog
 

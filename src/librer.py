@@ -65,6 +65,9 @@ def fixed_width_font(widget):
     except Exception:
         return 'TkDefaultFont'
 
+def courier_font(widget=None):
+    return 'Courier'
+
 def preferred_fixed_width_font():
     return 'Courier New' if os_name=='nt' else 'Courier'
 
@@ -740,7 +743,11 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self.status_info.bind("<ButtonPress-1>", lambda event : self.clip_copy_full_path_with_file() )
         self.widget_tooltip(self.status_info,STR('Click to copy full path'))
 
-        self.find_toolbar_tooltip = lambda message : self.widget_tooltip(self.toolbar_buttons['find'],message,False)
+        self.find_toolbar_tooltip = lambda message : self.widget_tooltip(
+            self.toolbar_buttons['find'],
+            f'{message}\nCtrl+F',
+            False,
+        )
         self.find_toolbar_tooltip_default = STR('No search results\nClick to open find dialog.')
 
         ##############################################################################
@@ -863,24 +870,27 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
         Separator(menubar,orient='vertical').pack(side='left',fill='y',padx=4,pady=3)
 
-        def add_toolbar_button(key,image,tooltip,command,side='left'):
+        def add_toolbar_button(key,image,tooltip,command,side='left',shortcut=None):
             button=Button(menubar,image=image,command=command,style='Toolbutton',padding=1,takefocus=False)
             button.pack(side=side,padx=1,pady=1)
             self.toolbar_buttons[key]=button
-            self.widget_tooltip(button,STR(tooltip))
+            tooltip_text=STR(tooltip)
+            if shortcut:
+                tooltip_text += f'\n{shortcut}'
+            self.widget_tooltip(button,tooltip_text)
             return button
 
-        add_toolbar_button('new',self.ico_record_new,'New record ...',self.scan_dialog_show)
-        add_toolbar_button('import',self.ico_record_import,'Import record ...',self.record_import)
-        add_toolbar_button('new_group',self.ico_group_new,'New group ...',self.new_group)
-        add_toolbar_button('assign_group',self.ico_group_assign,'Assign record to group ...',self.assign_to_group)
+        add_toolbar_button('new',self.ico_record_new,'New record ...',self.scan_dialog_show,shortcut='Ctrl+N')
+        add_toolbar_button('import',self.ico_record_import,'Import record ...',self.record_import,shortcut='Ctrl+I')
+        add_toolbar_button('new_group',self.ico_group_new,'New group ...',self.new_group,shortcut='F7')
+        add_toolbar_button('assign_group',self.ico_group_assign,'Assign record to group ...',self.assign_to_group,shortcut='F6')
         add_toolbar_button('find',self.ico_find,'Find ...',self.finder_wrapper_show)
         self.find_toolbar_tooltip(self.find_toolbar_tooltip_default)
 
         # Pack from right to left so the visual order is About, License, Settings.
-        add_toolbar_button('settings',self_ico['settings'],'Settings ...',self.settings_show,side='right')
+        add_toolbar_button('settings',self_ico['settings'],'Settings ...',self.settings_show,side='right',shortcut='F12')
         add_toolbar_button('license',self.ico_license,'License',lambda: self.get_license_dialog().show(),side='right')
-        add_toolbar_button('about',self_ico['about'],'About',lambda: self.get_about_dialog().show(),side='right')
+        add_toolbar_button('about',self_ico['about'],'About',lambda: self.get_about_dialog().show(),side='right',shortcut='F1')
         self.toolbar_refresh()
 
         #######################################################################
