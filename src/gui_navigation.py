@@ -1100,7 +1100,8 @@ class GuiNavigationMixin:
 
         #mozna by to zcachowac ale jest kwestia sortowania
         for child in self_tree.get_children(item):
-            if record_fs_names[self_item_to_data_index[child]]==child_name:
+            data_index = self_item_to_data_index.get(child)
+            if data_index is not None and data_index < len(record_fs_names) and record_fs_names[data_index]==child_name:
                 return child
         return None
     @restore_status_line
@@ -1129,57 +1130,52 @@ class GuiNavigationMixin:
             else:
                 navigation_index = (current_index + mod) % len(ordered_results)
 
-            record, result = ordered_results[navigation_index]
-            path_tuple,res_size,res_mtime,index = result
-            record_find_results = record.find_results
-            self.find_result_index = record_find_results.index(result)
-            self.find_result_record_index = librer_core.records_sorted.index(record)
-            self.find_result_navigation_current = (record, str(index))
-            status_to_set=(
-                f'record find result: {fnumber(self.find_result_index + 1)} / '
-                f'{fnumber(len(record_find_results))} / '
-                f'{fnumber(self.all_records_find_results_sum)}'
-            )
+            for attempt in range(len(ordered_results)):
+                record, result = ordered_results[navigation_index]
+                path_tuple,res_size,res_mtime,index = result
+                record_item = self.record_to_item.get(record)
+                current_item = record_item
 
-            record_item = self.record_to_item[record]
+                if current_item:
+                    parent = self_tree.parent(record_item)
+                    while parent:
+                        self_tree.item(parent, open=True)
+                        parent = self_tree.parent(parent)
 
-            current_item = record_item
+                    self.open_item(current_item)
+                    for item_name in path_tuple:
+                        child_item = self.get_child_of_name(record,current_item,item_name)
+                        if not child_item:
+                            current_item = None
+                            break
+                        current_item = child_item
+                        self.open_item(current_item)
 
-            self_open_item = self.open_item
-
-            self_open_item(current_item)
-
-            self_get_child_of_name = self.get_child_of_name
-            #self_tree_update = self_tree.update
-
-            for item_name in path_tuple:
-                child_item = self_get_child_of_name(record,current_item,item_name)
-
-                if child_item:
-                    current_item = child_item
-
-                    self_open_item(current_item)
+                if current_item:
+                    record_find_results = record.find_results
+                    self.find_result_index = record_find_results.index(result)
+                    self.find_result_record_index = librer_core.records_sorted.index(record)
+                    self.find_result_navigation_current = (record, str(index))
+                    status_to_set=(
+                        f'record find result: {fnumber(self.find_result_index + 1)} / '
+                        f'{fnumber(len(record_find_results))} / '
+                        f'{fnumber(self.all_records_find_results_sum)}'
+                    )
+                    self_tree.see(current_item)
+                    self.visible_items_uptodate = False
                     self.visible_items_update()
-
-                    #self_tree_update()
-                    self.tree.update()
-                else:
-                    self.info_dialog_on_main.show('cannot find item:',item_name)
+                    self.sel_item = current_item
+                    self.see_direction=mod
+                    self.select_and_focus(current_item)
                     break
 
-            self.visible_items_update()
-
-            #if self.find_dialog_shown:
-            #    self.tree.selection_set(current_item)
-            #else:
-            #    self.tree.focus(current_item)
-
-            self.sel_item = current_item
-
-            self.see_direction=mod
-            self.select_and_focus(current_item)
-
-            #self.tree.update()
+                if attempt + 1 < len(ordered_results):
+                    navigation_index = (navigation_index + mod) % len(ordered_results)
+            else:
+                self.info_dialog_on_main.show(
+                    STR('Search result is no longer available in the tree.'),
+                    STR('Search results'),
+                )
 
         if status_to_set:
             self.status(status_to_set)

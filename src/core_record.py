@@ -1896,7 +1896,11 @@ class LibrerRecord:
                 else:
                     component_names=record_data_fields
                 for component_name in component_names:
-                    source_name=record_component_name(zip_file,component_name) or component_name
+                    source_name=record_component_name(zip_file,component_name)
+                    if source_name is None and component_name=='cd_indexes':
+                        storage_stats[component_name]=(0,0,0)
+                        continue
+                    source_name=source_name or component_name
                     _,storage_stats[component_name]=self._decode_component(zip_file,source_name,collect_stats=True)
         except Exception as exc:
             print(f'file:{self.file_path}, ERROR reading storage statistics:{exc}')
