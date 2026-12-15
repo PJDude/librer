@@ -128,7 +128,10 @@ class LibrerCoreImportMixin:
 
         self.build_imported_fs(new_record,imported_entries)
 
-        new_file_path=path_join(self.db_dir,make_record_filename('import-vvv',postfix,volumename))
+        new_file_path=path_join(
+            self.db_dir,
+            make_record_filename(volumename,'import-vvv',self.db_dir),
+        )
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -178,7 +181,10 @@ class LibrerCoreImportMixin:
         new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
         self.build_imported_fs(new_record,self.caf_flat_entries(caf_names_dict))
 
-        new_file_path=path_join(self.db_dir,make_record_filename('import-cathy',postfix,label))
+        new_file_path=path_join(
+            self.db_dir,
+            make_record_filename(label,'import-cathy',self.db_dir),
+        )
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -228,7 +234,10 @@ class LibrerCoreImportMixin:
         new_record.filenames_helper = {fsname:fsname_index for fsname_index,fsname in enumerate(new_record.filenames)}
         self.build_imported_fs(new_record,self.caf_flat_entries_multi(caf_names_dict_dict))
 
-        new_file_path=path_join(self.db_dir,make_record_filename('import-cathy',label))
+        new_file_path=path_join(
+            self.db_dir,
+            make_record_filename(label,'import-cathy',self.db_dir),
+        )
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -301,7 +310,10 @@ class LibrerCoreImportMixin:
             imported_entries.append((path,size,is_dir,is_file,is_symlink,is_bind,mtime,cd_index,bool(cd)))
         self.build_imported_fs(new_record,imported_entries)
 
-        new_file_path=path_join(self.db_dir,make_record_filename('import-wii',postfix,label))
+        new_file_path=path_join(
+            self.db_dir,
+            make_record_filename(label,'import-wii',self.db_dir),
+        )
 
         new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
@@ -353,7 +365,11 @@ class LibrerCoreImportMixin:
 
                     new_file_path=path_join(
                         self.db_dir,
-                        make_record_filename('import',import_index,header.label),
+                        make_record_filename(
+                            header.label or basename(import_file),
+                            'import',
+                            self.db_dir,
+                        ),
                     )
                     record_name=header.label or basename(import_file)
 
@@ -393,7 +409,7 @@ class LibrerCoreImportMixin:
                 if not current_format:
                     # Legacy records are converted through LibrerRecord so the
                     # temporary import archive is written with the current fs_* fields.
-                    legacy_record=self.create()
+                    legacy_record=self.create(update_sorted=False)
                     try:
                         if progress_callback:
                             progress_callback(import_index+1,import_total,record_name,'Loading record for conversion')
@@ -433,7 +449,7 @@ class LibrerCoreImportMixin:
 
                 if progress_callback:
                     progress_callback(import_index+1,import_total,record_name,'Adding record to repository')
-                new_record = self.create()
+                new_record = self.create(update_sorted=False)
 
                 if res:=new_record.load(new_file_path) :
                     self.records.remove(new_record)
@@ -467,6 +483,8 @@ class LibrerCoreImportMixin:
                         print(ex_de)
 
             import_index+=1
+
+        self.update_sorted()
 
         if cache_updated:
             self._write_record_header_cache()

@@ -36,7 +36,10 @@ class LibrerCoreSearchMixin:
         self.log.info('create_new_record')
         self_log_info = self.log.info
 
-        new_file_path=path_join(self.db_dir,make_record_filename('scan',new_label))
+        new_file_path=path_join(
+            self.db_dir,
+            make_record_filename(new_label,'scan',self.db_dir),
+        )
 
         command = list(self.record_exe)
         command.append('create')

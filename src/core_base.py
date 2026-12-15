@@ -336,15 +336,23 @@ def safe_filename(text, max_length = 64):
 RECORD_FILE_EXTENSION='.librer'
 RECORD_FILENAME_TIMESTAMP_RE=re_compile(r'^\d+(?:\.|$)')
 
-def make_record_filename(*components):
+def make_record_filename(record_name,how_made='record',directory=None):
+    safe_name=safe_filename(str(record_name)).strip('.') or 'record'
+    filename=f'{safe_name}{RECORD_FILE_EXTENSION}'
+    if directory is None or not path_exists(path_join(directory,filename)):
+        return filename
+
+    safe_how_made=safe_filename(str(how_made)).strip('.') or 'record'
     timestamp=str(int(time()))
-    safe_components=[]
-    for component in components:
-        safe_component=safe_filename(str(component)).strip('.')
-        if safe_component:
-            safe_components.append(safe_component)
-    suffix='.'+'.'.join(safe_components) if safe_components else ''
-    return f'{timestamp}{suffix}{RECORD_FILE_EXTENSION}'
+    index=1
+    while True:
+        filename=(
+            f'{safe_name}.{timestamp}.{index}.{safe_how_made}'
+            f'{RECORD_FILE_EXTENSION}'
+        )
+        if not path_exists(path_join(directory,filename)):
+            return filename
+        index+=1
 
 def next_history_timestamp(history_stack):
     timestamp=int(time())

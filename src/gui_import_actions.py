@@ -733,6 +733,7 @@ class GuiImportActionsMixin:
             compression_level = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
             progress_events = Queue()
             import_result = {'error': None, 'aborted': False}
+            imported_records = []
 
             def update_import_progress(current, total, record_name, stage):
                 progress_events.put(('progress', (current, total, record_name, stage)))
@@ -791,7 +792,7 @@ class GuiImportActionsMixin:
                         dialog.update_lab_text(1, record_name)
                         dialog.update_lab_text(3, display_stage)
                     else:
-                        self.single_record_show(event_data)
+                        imported_records.append(event_data)
             finally:
                 if import_thread.is_alive():
                     librer_core.abort()
@@ -801,8 +802,33 @@ class GuiImportActionsMixin:
                 dialog.command_on_close = self.progress_dialog_abort
                 librer_core.abort_action = False
 
+            if imported_records:
+                for imported_record in imported_records:
+                    self.single_record_show(imported_record,True)
+
+                imported_groups=set()
+                for imported_record in imported_records:
+                    group=librer_core.get_record_group(imported_record)
+                    imported_groups.add(group)
+                    group_item=self.group_to_item.get(group)
+                    if group_item:
+                        self.tree.item(group_item,open=True)
+
+                for group in imported_groups:
+                    if group in self.group_to_size_sum:
+                        self.single_group_update_size(group)
+
             self.find_clear()
             self.column_sort(self.tree)
+            if imported_records:
+                self.update_records_stats()
+                last_record=imported_records[-1]
+                last_item=self.record_to_item.get(last_record)
+                if last_item:
+                    self.tree.focus(last_item)
+                    self.wrapped_see(last_item)
+                    self.tree_on_select()
+                self.main_update()
             if import_result['error']:
                 self.info_dialog_on_main.show(STR('Import failed'), import_result['error'])
             elif import_result['aborted']:
@@ -813,7 +839,7 @@ class GuiImportActionsMixin:
     @block
     def record_export(self):
         if self.current_record:
-            initial_file=make_record_filename('export',self.current_record.header.label)
+            initial_file=make_record_filename(self.current_record.header.label)
             if export_file_path := asksaveasfilename(
                 initialdir=self.last_dir,
                 parent=self.main,
@@ -833,7 +859,7 @@ class GuiImportActionsMixin:
                 else:
                     export_file_path=path_join(
                         dirname(export_file_path),
-                        make_record_filename('export',selected_stem),
+                        make_record_filename(selected_stem),
                     )
                 self.last_dir = dirname(export_file_path)
 

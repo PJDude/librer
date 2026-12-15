@@ -92,7 +92,10 @@ class LibrerCoreRecordOpsMixin:
         progress_callback=progress_callback or (lambda message: None)
 
         messages = []
-        new_file_path=path_join(self.db_dir,make_record_filename('repack',new_label))
+        new_file_path=path_join(
+            self.db_dir,
+            make_record_filename(new_label,'repack',self.db_dir),
+        )
         new_record=None
         cache_added=False
         filesystem_was_loaded=bool(getattr(record,'decompressed_filestructure',False))

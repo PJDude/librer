@@ -118,10 +118,40 @@ class GenericDialog:
 
     def bind_copy_shortcuts(self,text_widget):
         text_widget.configure(exportselection=False)
-        copy_command=lambda event:self.copy_selection(event,text_widget)
+        saved_selection=[None]
+
+        def preserve_selection(event):
+            try:
+                saved_selection[0]=(text_widget.index('sel.first'),text_widget.index('sel.last'))
+            except Exception:
+                saved_selection[0]=None
+
+            if saved_selection[0]:
+                start,end=saved_selection[0]
+                text_widget.after_idle(
+                    lambda: text_widget.tag_add('sel',start,end)
+                    if text_widget.winfo_exists() else None
+                )
+            return 'break'
+
+        def copy_command(event):
+            try:
+                selection=text_widget.get('sel.first','sel.last')
+            except Exception:
+                bounds=saved_selection[0]
+                if not bounds:
+                    return 'break'
+                selection=text_widget.get(*bounds)
+
+            self.clip_copy(selection)
+            return 'break'
+
         for sequence in ('<Control-c>','<Control-Insert>'):
             text_widget.bind(sequence,copy_command)
             self.widget.bind(sequence,copy_command)
+        for sequence in ('<KeyPress-Control_L>','<KeyPress-Control_R>'):
+            text_widget.bind(sequence,preserve_selection)
+            self.widget.bind(sequence,preserve_selection)
 
     def set_mins(self,min_width,min_height):
         self.widget.minsize(min_width, min_height)
