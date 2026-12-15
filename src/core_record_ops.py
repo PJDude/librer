@@ -94,6 +94,7 @@ class LibrerCoreRecordOpsMixin:
         messages = []
         new_file_path=path_join(self.db_dir,make_record_filename('repack',new_label))
         new_record=None
+        cache_added=False
         filesystem_was_loaded=bool(getattr(record,'decompressed_filestructure',False))
         customdata_was_loaded=bool(getattr(record,'decompressed_customdata',False))
         try:
@@ -143,7 +144,6 @@ class LibrerCoreRecordOpsMixin:
                 new_header.items_cd=0
                 if had_custom_data:
                     new_header.cde_list=[]
-                    new_header.cde_size_extracted=0
                     new_header.files_cde_size=0
                     new_header.files_cde_size_sum=0
                     new_header.files_cde_quant=0
@@ -202,7 +202,7 @@ class LibrerCoreRecordOpsMixin:
             else:
                 if group:
                     self.assign_new_group(new_record,group)
-                self._cache_record_header(new_record)
+                cache_added=self._cache_record_header(new_record)
                 update_callback(new_record)
 
         except Exception as ex_in:
@@ -215,8 +215,14 @@ class LibrerCoreRecordOpsMixin:
             try:
                 os_remove(new_file_path)
             except Exception as ex_de:
-                if getattr(ex_de,'errno',None)!=2:
+                if getattr(ex_de,'errno',None)==2:
+                    if cache_added:
+                        self._remove_record_header_cache(basename(new_file_path))
+                else:
                     self.log.warning(f'removing incomplete repack failed: {ex_de}')
+            else:
+                if cache_added:
+                    self._remove_record_header_cache(basename(new_file_path))
         finally:
             if not filesystem_was_loaded and getattr(record,'decompressed_filestructure',False):
                 try:
@@ -286,10 +292,11 @@ class LibrerCoreRecordOpsMixin:
                 except OSError:
                     loaded_mtime_ns=None
                 if file_mtime_ns is not None and loaded_mtime_ns==file_mtime_ns:
+                    cached_header_data,_header_info=header_data_parts(new_record.header)
                     self.record_header_cache[file_name]={
                         'mtime_ns':file_mtime_ns,
-                        'header':deepcopy(new_record.header.__dict__),
-                        'header_info_loaded':new_record._header_info_loaded,
+                        'version':new_record.header.data_format_version,
+                        'header':cached_header_data,
                     }
                 else:
                     self.record_header_cache.pop(file_name,None)

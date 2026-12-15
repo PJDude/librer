@@ -43,7 +43,10 @@ class LibrerRecord:
         self._filesystem_storage_stats = None
         self._record_storage_stats = None
         self._record_component_names = {}
+        self._customdata_extracted_size = None
         self._header_info_loaded = True
+        self._header_history_loaded = True
+        self._header_info_data = None
         self._loaded_header_from_cache = False
 
         self.filestructure = ()
@@ -91,16 +94,20 @@ class LibrerRecord:
         self._filesystem_storage_stats = None
         self._record_storage_stats = None
         self._header_info_loaded = False
+        self._header_history_loaded = False
+        self._header_info_data = None
         self._loaded_header_from_cache = False
+        self._customdata_extracted_size = None
 
         if isinstance(header_cache,dict):
             try:
                 cached_header=header_cache['header']
-                header_info_loaded=header_cache['header_info_loaded']
+                cached_version=header_cache['version']
                 cached_mtime_ns=header_cache['mtime_ns']
                 if (
                     not isinstance(cached_header,dict)
-                    or type(header_info_loaded) is not bool
+                    or set(cached_header)!=set(header_basic_fields)
+                    or not isinstance(cached_version,str)
                     or type(cached_mtime_ns) is not int
                     or stat(file_path).st_mtime_ns!=cached_mtime_ns
                 ):
@@ -108,6 +115,9 @@ class LibrerRecord:
 
                 self.header=Header()
                 self.header.__dict__.update(cached_header)
+                self.header.data_format_version=cached_version
+                self._header_info_loaded=False
+                self._header_history_loaded=False
                 for field_name in obsolete_header_fields:
                     self.header.__dict__.pop(field_name,None)
                 for field_name in occupancy_header_fields:
@@ -119,7 +129,6 @@ class LibrerRecord:
                 if self.header.data_format_version!=DATA_FORMAT_VERSION and not allow_legacy:
                     raise ValueError('cached record requires legacy import')
 
-                self._header_info_loaded=header_info_loaded
                 self.prepare_info()
                 if stat(file_path).st_mtime_ns!=cached_mtime_ns:
                     raise ValueError('record changed while loading cached header')
@@ -130,39 +139,31 @@ class LibrerRecord:
 
         try:
             with ZipFile(file_path, "r") as zip_file:
-                try:
-                    header_ser = zip_file.read('HEADER')
-                    header_dict = unpackb( header_ser,strict_map_key=False )
-                    self.header = Header()
+                header_dict,header_info,header_component=read_record_header_parts(zip_file)
+                self.header = Header()
+                if isinstance(header_dict,dict):
                     self.header.__dict__.update(header_dict)
-                    for field_name in obsolete_header_fields:
-                        self.header.__dict__.pop(field_name,None)
-                    for field_name in occupancy_header_fields:
-                        self.header.__dict__.pop(field_name,None)
-                    normalize_header_component_names(self.header)
+                else:
+                    self.header=header_dict
+                for field_name in obsolete_header_fields:
+                    self.header.__dict__.pop(field_name,None)
+                for field_name in occupancy_header_fields:
+                    self.header.__dict__.pop(field_name,None)
+                normalize_header_component_names(self.header)
 
-                    if self.header.data_format_version in DATA_FORMAT_VERSION_CURRENT_LAYOUT and self.header.data_format_version!=DATA_FORMAT_VERSION and not allow_legacy:
-                        return f'record format {self.header.data_format_version} must be imported before loading from repository: {file_path}'
-                    if self.header.data_format_version not in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
-                        return f'loading "{file_path}" error: incompatible data format version: {self.header.data_format_version} vs {DATA_FORMAT_VERSION}'
-                    self._header_info_loaded=self.header.data_format_version!=DATA_FORMAT_VERSION
-
-                except Exception as e_h:
-                    #print('no HEADER: ',file_path, DATA_FORMAT_VERSION,e_h)
-                    header_ser_compr = zip_file.read('header')
-                    header_ser = ZstdDecompressor().decompress(header_ser_compr)
-
-                    self.header = loads( header_ser )
-                    for field_name in obsolete_header_fields:
-                        self.header.__dict__.pop(field_name,None)
-                    for field_name in occupancy_header_fields:
-                        self.header.__dict__.pop(field_name,None)
-                    normalize_header_component_names(self.header)
-                    self._header_info_loaded=True
+                if self.header.data_format_version in DATA_FORMAT_VERSION_CURRENT_LAYOUT and self.header.data_format_version!=DATA_FORMAT_VERSION and not allow_legacy:
+                    return f'record format {self.header.data_format_version} must be imported before loading from repository: {file_path}'
+                if self.header.data_format_version not in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
                     if not allow_legacy:
-                        return f'record format {self.header.data_format_version} must be imported before loading from repository: {file_path}'
+                        return f'loading "{file_path}" error: incompatible data format version: {self.header.data_format_version} vs {DATA_FORMAT_VERSION}'
                     if self.header.data_format_version != DATA_FORMAT_VERSION_OLD:
                         return f'loading "{file_path}" error: incompatible data format version (old): {self.header.data_format_version} vs {DATA_FORMAT_VERSION_OLD}'
+                self._header_info_loaded=(
+                    header_component=='header'
+                    or self.header.data_format_version!=DATA_FORMAT_VERSION
+                )
+                self._header_history_loaded=self._header_info_loaded
+                self._header_info_data=header_info
 
             try:
                 self.prepare_info()
@@ -176,16 +177,24 @@ class LibrerRecord:
         return False
 
     def load_header_info(self):
-        if self._header_info_loaded:
+        if self._header_info_loaded and self._header_history_loaded:
             return True
         try:
-            with ZipFile(self.file_path,"r") as zip_file:
-                header_info=unpackb(zip_file.read('HEADER_INFO'),strict_map_key=False)
+            header_info=self._header_info_data
+            if header_info is None:
+                with ZipFile(self.file_path,"r") as zip_file:
+                    header_info,_component_name=read_record_header_info(zip_file)
+            if self._header_info_loaded:
+                if 'history_stack' in header_info:
+                    self.header.history_stack=header_info['history_stack']
+                self._header_history_loaded=True
+                return True
             self.header.__dict__.update(header_info)
             for field_name in obsolete_header_fields:
                 self.header.__dict__.pop(field_name,None)
             normalize_header_component_names(self.header)
             self._header_info_loaded=True
+            self._header_history_loaded=True
             return True
         except Exception as exc:
             print(f'file:{self.file_path}, ERROR loading record info header:{exc}')
@@ -659,7 +668,6 @@ class LibrerRecord:
 
         self_header.files_cde_quant = 0
         self_header.files_cde_size = 0
-        self_header.cde_size_extracted = 0
         self_header.files_cde_errors_quant = defaultdict(int)
         self_header.cde_errors_quant_all = 0
         self_header.threads = threads
@@ -862,8 +870,6 @@ class LibrerRecord:
 
         self_header.files_cde_quant = files_cde_quant
         self_header.files_cde_size = files_cde_size
-        self_header.cde_size_extracted = cde_size_extracted
-
         self_header.cde_stats_time_all = perf_counter()-time_start_all
 
         print_func( ('info','Custom data extraction finished. Merging ...'),True)
@@ -1575,8 +1581,15 @@ class LibrerRecord:
                 info_list_append(info_row('Scan time',f'{round(self_header.scanning_time,2)}s'))
                 info_list_append(info_row('CDE time',f'{round(self_header.cde_stats_time_all,2)}s'))
 
-            info_list_med_append(f'custom data     : {bytes_to_str(self_header.cde_size_extracted)}')
-
+            record_storage_stats=self._get_record_storage_stats() if include_occupancy else None
+            customdata_extracted_size=(
+                self._get_customdata_extracted_size()
+                if include_occupancy else self._customdata_extracted_size
+            )
+            if customdata_extracted_size is not None:
+                info_list_med_append(f'custom data     : {bytes_to_str(customdata_extracted_size)}')
+            else:
+                info_list_med_append('custom data     : -')
             self.txtinfo_medium = '\n'.join(info_list_med)
 
             header_info_text=getattr(self_header,'info','').strip()
@@ -1605,7 +1618,6 @@ class LibrerRecord:
             except:
                 pass
 
-            record_storage_stats=self._get_record_storage_stats() if include_occupancy else None
             cd_data=record_storage_stats.get('cd',(0,0,0)) if record_storage_stats else (0,0,0)
             if include_occupancy:
                 if record_storage_stats is None:
@@ -1634,11 +1646,14 @@ class LibrerRecord:
 
                     h_data=record_storage_stats['header']
                     component_names=self._record_component_names
-                    header_compressed=bytes_to_str_mod(h_data[0]) if self_header.data_format_version not in DATA_FORMAT_VERSION_CURRENT_LAYOUT else ''
+                    header_compressed=bytes_to_str_mod(h_data[0])
                     info_list_append(f'│{component_names.get("header","HEADER"):<16}│{header_compressed:>14}│{bytes_to_str_mod(h_data[1]):>14}│{bytes_to_str_mod(h_data[2]):>14}│{"":>22}│')
-                    if 'header_info' in record_storage_stats:
+                    if (
+                        'header_info' in record_storage_stats
+                        and component_names.get('header_info')!='info (in header)'
+                    ):
                         h_info_data=record_storage_stats['header_info']
-                        info_list_append(f'│{component_names.get("header_info","HEADER_INFO"):<16}│{"":>14}│{bytes_to_str_mod(h_info_data[1]):>14}│{bytes_to_str_mod(h_info_data[2]):>14}│{"":>22}│')
+                        info_list_append(f'│{component_names.get("header_info","HEADER_INFO"):<16}│{bytes_to_str_mod(h_info_data[0]):>14}│{bytes_to_str_mod(h_info_data[1]):>14}│{bytes_to_str_mod(h_info_data[2]):>14}│{"":>22}│')
 
                     if self_header.data_format_version in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
                         for component_name in ('names','sizes','mtimes','parents','codes','cd_indexes'):
@@ -1768,7 +1783,7 @@ class LibrerRecord:
                     hist_code = hist_entry[0]
                     hist_time = hist_entry[1]
 
-                    line_list.extend( [hist_code_2_str[hist_code],strftime('%Y/%m/%d %H:%M:%S',localtime_catched(hist_time))] )
+                    line_list.extend([hist_code_2_str[hist_code],strftime('%Y/%m/%d %H:%M:%S',localtime_catched(hist_time))])
 
                     if hist_code==CREATION_CODE:
                         pass
@@ -1800,11 +1815,15 @@ class LibrerRecord:
 
                     def format_extension_stats(title,entries):
                         size_width,quantity_width,extension_width=stats_column_widths
-                        border_top='┌'+'─'*(size_width+2)+'┬'+'─'*(quantity_width+2)+'┬'+'─'*(extension_width+2)+'┐'
+                        border_top='┌'+'─'*(stats_table_width-2)+'┐'
                         border_middle='├'+'─'*(size_width+2)+'┼'+'─'*(quantity_width+2)+'┼'+'─'*(extension_width+2)+'┤'
                         border_bottom='└'+'─'*(size_width+2)+'┴'+'─'*(quantity_width+2)+'┴'+'─'*(extension_width+2)+'┘'
-                        table_lines=[border_top,'│'+title.center(stats_table_width-2)+'│',border_middle]
-                        table_lines.append(f'│ {"Size":>{size_width}} │ {"Quantity":>{quantity_width}} │ {"Extension":<{extension_width}} │')
+                        table_lines=[
+                            border_top,
+                            '│'+title.center(stats_table_width-2)+'│',
+                            '├'+'─'*(stats_table_width-2)+'┤',
+                            f'│ {"Size":^{size_width}} │ {"Quantity":^{quantity_width}} │ {"Extension":^{extension_width}} │',
+                        ]
                         table_lines.append(border_middle)
                         for size_value,quantity_value,extension in entries:
                             extension_lines=[extension[index:index+extension_width] for index in range(0,len(extension),extension_width)] or ['']
@@ -1823,8 +1842,8 @@ class LibrerRecord:
                         (bytes_to_str(ext_stat),fnumber(ext_stats.get(ext,0)),ext)
                         for ext,ext_stat in sorted(ext_stats_size.items(),key=lambda x:x[1],reverse=True)
                     ]
-                    quantity_table=format_extension_stats('Files extensions statistics by quantity:',quantity_entries)
-                    space_table=format_extension_stats('Files extensions statistics by space:',space_entries)
+                    quantity_table=format_extension_stats('Files extensions statistics by quantity',quantity_entries)
+                    space_table=format_extension_stats('Files extensions statistics by space',space_entries)
                     info_list_append('')
                     for line_index in range(max(len(quantity_table),len(space_table))):
                         quantity_line=quantity_table[line_index] if line_index<len(quantity_table) else ' '*stats_table_width
@@ -1864,7 +1883,7 @@ class LibrerRecord:
             data=unpackb(serialized,strict_map_key=False)
         else:
             data=loads(serialized)
-        stats=(asizeof(compressed),asizeof(serialized),asizeof(data)) if collect_stats else None
+        stats=(len(compressed),len(serialized),asizeof(data)) if collect_stats else None
         return data,stats
 
     def _read_filesystem_storage_stats(self):
@@ -1902,8 +1921,17 @@ class LibrerRecord:
         try:
             with ZipFile(self.file_path,"r") as zip_file:
                 archive_names=set(zip_file.namelist())
-                component_names={'header':'header' if legacy_format else 'HEADER'}
-                if 'HEADER_INFO' in archive_names:
+                header_component=next(
+                    (
+                        name for name in archive_names
+                        if name==f'header.{self.header.data_format_version}'
+                    ),
+                    'header' if legacy_format else 'HEADER',
+                )
+                component_names={'header':header_component}
+                if 'info' in archive_names:
+                    component_names['header_info']='info'
+                elif 'HEADER_INFO' in archive_names:
                     component_names['header_info']='HEADER_INFO'
                 if legacy_format:
                     component_names.update(filestructure='filestructure',filenames='filenames')
@@ -1917,24 +1945,56 @@ class LibrerRecord:
                 self._record_component_names=component_names
 
                 if self.header.items_cd:
-                    _,storage_stats['cd']=self._decode_component(zip_file,cd_component,collect_stats=True)
+                    customdata,storage_stats['cd']=self._decode_component(
+                        zip_file,
+                        cd_component,
+                        collect_stats=True,
+                    )
+                    self._customdata_extracted_size=self._measure_customdata_size(customdata)
                 else:
                     storage_stats['cd']=(0,0,0)
+                    self._customdata_extracted_size=0
 
-                header_entry='header' if legacy_format else 'HEADER'
+                header_entry=header_component
                 compressed=zip_file.read(header_entry)
-                if legacy_format:
+                if header_entry.startswith('header.'):
+                    serialized=ZstdDecompressor().decompress(compressed)
+                    data=unpackb(serialized,strict_map_key=False)
+                    if isinstance(data,dict) and isinstance(data.get('header'),dict) and isinstance(data.get('info'),dict):
+                        storage_stats['header']=(
+                            len(compressed),
+                            len(serialized),
+                            asizeof(data),
+                        )
+                    else:
+                        storage_stats['header']=(len(compressed),len(serialized),asizeof(data))
+                elif legacy_format:
                     serialized=ZstdDecompressor().decompress(compressed)
                     data=loads(serialized)
+                    storage_stats['header']=(len(compressed),len(serialized),asizeof(data))
                 else:
                     serialized=compressed
                     data=unpackb(serialized,strict_map_key=False)
-                storage_stats['header']=(asizeof(compressed),asizeof(serialized),asizeof(data))
+                    storage_stats['header']=(len(compressed),len(serialized),asizeof(data))
 
-                if self.header.data_format_version==DATA_FORMAT_VERSION:
-                    header_info_compressed=zip_file.read('HEADER_INFO')
-                    header_info=unpackb(header_info_compressed,strict_map_key=False)
-                    storage_stats['header_info']=(asizeof(header_info_compressed),asizeof(header_info_compressed),asizeof(header_info))
+                if (
+                    self.header.data_format_version==DATA_FORMAT_VERSION
+                    and 'header_info' not in storage_stats
+                    and 'header_info' in component_names
+                ):
+                    header_info_entry=component_names['header_info']
+                    header_info_compressed=zip_file.read(header_info_entry)
+                    if header_info_entry=='info':
+                        header_info_serialized=ZstdDecompressor().decompress(header_info_compressed)
+                        header_info=unpackb(header_info_serialized,strict_map_key=False)
+                    else:
+                        header_info_serialized=header_info_compressed
+                        header_info=unpackb(header_info_serialized,strict_map_key=False)
+                    storage_stats['header_info']=(
+                        len(header_info_compressed),
+                        len(header_info_serialized),
+                        asizeof(header_info),
+                    )
         except Exception as exc:
             print(f'file:{self.file_path}, ERROR reading storage statistics:{exc}')
             return None
@@ -1944,6 +2004,32 @@ class LibrerRecord:
 
     def has_cd(self):
         return bool(self.header.items_cd)
+
+    @staticmethod
+    def _measure_customdata_size(customdata):
+        return sum(
+            asizeof(item[2] if isinstance(item,(tuple,list)) and len(item)>2 else item)
+            for item in customdata
+        )
+
+    def _get_customdata_extracted_size(self):
+        if self._customdata_extracted_size is not None:
+            return self._customdata_extracted_size
+        if not self.header.items_cd:
+            self._customdata_extracted_size=0
+            return 0
+        try:
+            if self.decompressed_customdata:
+                customdata=self.customdata
+            else:
+                with ZipFile(self.file_path,"r") as zip_file:
+                    cd_component=record_component_name(zip_file,'cd')
+                    customdata,_stats=self._decode_component(zip_file,cd_component)
+            self._customdata_extracted_size=self._measure_customdata_size(customdata)
+            return self._customdata_extracted_size
+        except Exception as exc:
+            print(f'file:{self.file_path}, ERROR measuring custom data size:{exc}')
+            return None
 
     decompressed_filestructure = False
     def decompress_filestructure(self,collect_storage_stats=False):
@@ -2019,8 +2105,10 @@ class LibrerRecord:
                 try:
                     cd_component=record_component_name(zip_file,'cd')
                     self.customdata,_=self._decode_component(zip_file,cd_component)
+                    self._customdata_extracted_size=self._measure_customdata_size(self.customdata)
                 except:
                     self.customdata=[]
+                    self._customdata_extracted_size=0
                 gc_collect()
 
             self.decompressed_customdata = True

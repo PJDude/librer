@@ -1207,6 +1207,29 @@ class GuiNavigationMixin:
 
             if item_to_sel:
                 self.select_and_focus(item_to_sel)
+    def goto_page(self,direction):
+        tree=self.tree
+        previous_view=tree.yview()
+        tree.yview_scroll(direction,'pages')
+        tree.update_idletasks()
+        if tree.yview()==previous_view:
+            return
+
+        height=tree.winfo_height()
+        row_height=max(1,self.rowhight)
+        row_positions=(
+            range(height-1,-1,-row_height)
+            if direction>0
+            else range(0,height,row_height)
+        )
+        for y in row_positions:
+            if target_item:=tree.identify_row(y):
+                self.select_and_focus(target_item)
+                return
+
+        current_item=tree.focus() or self.sel_item
+        if current_item:
+            self.select_and_focus(current_item)
     @block
     def goto_border_node(self,index):
         tree=self.tree
@@ -1404,8 +1427,9 @@ class GuiNavigationMixin:
                 key=event.keysym
 
                 if key in ("Prior","Next"):
-                    self.see_direction = self.KEY_DIRECTION[key]
-                    self.goto_next_prev(self.KEY_DIRECTION[key])
+                    direction=self.KEY_DIRECTION[key]
+                    self.see_direction=direction
+                    self.goto_page(direction)
                     return "break"
                 elif key=="Home":
                     self.see_direction = -1

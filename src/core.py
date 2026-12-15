@@ -35,9 +35,8 @@ from core_search import LibrerCoreSearchMixin
 from tempfile import NamedTemporaryFile
 from collections import deque
 
-RECORD_HEADER_CACHE_FILE='librer_header_cache.dat'
-RECORD_HEADER_CACHE_JSON_FILE='librer_header_cache.json'
-RECORD_HEADER_CACHE_VERSION=1
+RECORD_HEADER_CACHE_FILE='librer.cache'
+RECORD_HEADER_CACHE_JSON_FILE='librer.cache.json'
 
 class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRecordOpsMixin, LibrerCoreSearchMixin):
     records = set()
@@ -106,8 +105,6 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                 )
             if (
                 not isinstance(cache_data,dict)
-                or type(cache_data.get('format_version')) is not int
-                or cache_data['format_version']!=RECORD_HEADER_CACHE_VERSION
                 or not isinstance(cache_data.get('records'),dict)
             ):
                 raise ValueError('unsupported or invalid record header cache')
@@ -118,11 +115,15 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                     isinstance(file_name,str)
                     and isinstance(entry,dict)
                     and type(entry.get('mtime_ns')) is int
+                    and isinstance(entry.get('version'),str)
                     and isinstance(entry.get('header'),dict)
-                    and type(entry.get('header_info_loaded')) is bool
-                    and all(isinstance(key,str) for key in entry['header'])
+                    and set(entry['header'])==set(header_basic_fields)
                 ):
-                    records[file_name]=entry
+                    records[file_name]={
+                        'mtime_ns':entry['mtime_ns'],
+                        'version':entry['version'],
+                        'header':entry['header'],
+                    }
             self.log.info('read %d record header cache entries',len(records))
             return records
         except Exception as e:
@@ -147,7 +148,6 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                     records[file_name]=entry
 
             packed_cache=packb({
-                'format_version':RECORD_HEADER_CACHE_VERSION,
                 'records':records,
             })
             compressed_cache=ZstdCompressor().compress(packed_cache)
@@ -187,7 +187,6 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                         json_temporary_path=json_cache_file.name
                         json_cache_file.write(json_dumps(
                             {
-                                'format_version':RECORD_HEADER_CACHE_VERSION,
                                 'records':records,
                             },
                             ensure_ascii=False,
@@ -224,10 +223,11 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
         file_sizes[file_name]=record_stat.st_size
         self.record_files_list=sorted(file_sizes.items())
         self.record_files_mtime_ns[file_name]=record_stat.st_mtime_ns
+        cached_header,_header_info=header_data_parts(record.header)
         self.record_header_cache[file_name]={
             'mtime_ns':record_stat.st_mtime_ns,
-            'header':deepcopy(record.header.__dict__),
-            'header_info_loaded':record._header_info_loaded,
+            'version':record.header.data_format_version,
+            'header':cached_header,
         }
         self.log.info('updated record header cache for %s',file_name)
         if persist:

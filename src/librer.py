@@ -39,9 +39,34 @@ from time import strftime,time,mktime,perf_counter
 from signal import signal,SIGINT
 
 from tkinter import Tk,Toplevel,PhotoImage,Menu,Menubutton as TkMenubutton,Label,LabelFrame,Frame,StringVar,BooleanVar,IntVar,TclVersion, TkVersion
+from tkinter import font as tk_font
 from tkinter.ttk import Treeview,Checkbutton,Radiobutton,Scrollbar,Button,Menubutton,Entry,Scale,Style,Combobox,Separator
 from tkinter.filedialog import askdirectory,asksaveasfilename,askopenfilename,askopenfilenames
 
+def fixed_width_font(widget):
+    preferred_font=preferred_fixed_width_font()
+    try:
+        available_fonts={family.casefold():family for family in tk_font.families(root=widget)}
+    except Exception:
+        available_fonts={}
+
+    if preferred_font.casefold() in available_fonts:
+        return available_fonts[preferred_font.casefold()]
+
+    try:
+        fallback_font=tk_font.nametofont('TkFixedFont',root=widget).actual('family')
+        if fallback_font:
+            return fallback_font
+    except Exception:
+        pass
+
+    try:
+        return tk_font.nametofont('TkDefaultFont',root=widget).actual('family')
+    except Exception:
+        return 'TkDefaultFont'
+
+def preferred_fixed_width_font():
+    return 'Courier New' if os_name=='nt' else 'Courier'
 
 if TkVersion<9.0:
     print('dnd active !')
@@ -444,7 +469,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
         self_main.minsize(800, 600)
 
-        self_main.option_add('*Dialog.msg.font', 'Courier 10')
+        self_main.option_add('*Dialog.msg.font', (fixed_width_font(self_main),10))
         #self_main.option_add('*Dialog.msg.width', 220)
         #self_main.option_add("*Dialog.msg.wrapLength", "8i")
 
@@ -554,7 +579,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self.tooltip_lab=Label(self_tooltip, justify='left', background="#ffffe0", relief='solid', borderwidth=0, wraplength = 1200)
 
         try:
-            self.tooltip_lab.configure(font=('Courier', 10))
+            self.tooltip_lab.configure(font=(fixed_width_font(self_tooltip), 10))
         except:
             try:
                 self.tooltip_lab.configure(font=('TkFixedFont', 10))

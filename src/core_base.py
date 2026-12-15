@@ -271,16 +271,20 @@ def compress_with_header_update(
 
         t0 = perf_counter()
         data_ser_mp = serialized_data if serialized_data is not None else packb(data_to_pack)
-        data_ser_compr = compress_zstd_data(
-            compressor or make_zstd_compressor(compression),
-            data_ser_mp,
-            progress_callback if datalabel else None,
-            cancel_check if datalabel else None,
-        ) if datalabel else data_ser_mp
+        if write_raw or not datalabel:
+            data_ser_compr=data_ser_mp
+        else:
+            data_ser_compr=compress_zstd_data(
+                compressor or make_zstd_compressor(compression),
+                data_ser_mp,
+                progress_callback,
+                cancel_check,
+            )
         t1 = perf_counter()
         tdiff=serialization_time+(t1-t0)
 
-        header.compression_time[tablabel] = tdiff
+        if not write_raw:
+            header.compression_time[tablabel] = tdiff
 
         if not datalabel:
             unpacked=unpackb(data_ser_compr,strict_map_key=False)
@@ -342,6 +346,16 @@ def make_record_filename(*components):
     suffix='.'+'.'.join(safe_components) if safe_components else ''
     return f'{timestamp}{suffix}{RECORD_FILE_EXTENSION}'
 
+def next_history_timestamp(history_stack):
+    timestamp=int(time())
+    for entry in history_stack:
+        if isinstance(entry,(tuple,list)) and len(entry)>1:
+            try:
+                timestamp=max(timestamp,int(entry[1])+1)
+            except (TypeError,ValueError,OverflowError):
+                continue
+    return timestamp
+
 CREATION_CODE = 0
 EXPORT_CODE = 1
 IMPORT_CODE = 2
@@ -371,10 +385,9 @@ record_component_legacy_names={
 occupancy_header_fields=("zipinfo","ext_stats","ext_stats_size")
 header_basic_fields=(
     'label','scan_path','creation_time','rid','quant_files','quant_folders','sum_size','free',
-    'data_format_version','creation_os','creation_host','compression_level','items_names','items_cd',
-    'cde_size_extracted',
+    'creation_os','creation_host','compression_level','items_names','items_cd',
 )
-obsolete_header_fields={'references_names','references_cd'}
+obsolete_header_fields={'references_names','references_cd','cde_size_extracted'}
 
 def record_component_name(zip_file,component_name):
     names=set(zip_file.namelist())
@@ -443,6 +456,83 @@ def normalize_header_component_names(header):
                         break
             for old_name in old_names:
                 compression_time.pop(old_name,None)
+        if getattr(header,'data_format_version',None) in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
+            compression_time.pop('filestructure',None)
+            compression_time.pop('filenames',None)
+        else:
+            compression_time.setdefault('filestructure',0)
+            compression_time.setdefault('filenames',0)
+
+def read_record_header_parts(zip_file):
+    archive_names=set(zip_file.namelist())
+    versioned_header_names={
+        f'header.{version}'
+        for version in (DATA_FORMAT_VERSION_OLD,*DATA_FORMAT_VERSION_CURRENT_LAYOUT)
+    }
+    versioned_header=next(
+        (name for name in archive_names if name in versioned_header_names),
+        None,
+    )
+    if versioned_header:
+        serialized=ZstdDecompressor().decompress(zip_file.read(versioned_header))
+        decoded=unpackb(serialized,strict_map_key=False)
+        version=versioned_header.split('.',1)[1]
+        if (
+            isinstance(decoded,dict)
+            and isinstance(decoded.get('header'),dict)
+            and isinstance(decoded.get('info'),dict)
+        ):
+            header=dict(decoded['header'])
+            header['data_format_version']=version
+            header_info=dict(decoded['info'])
+            header_info.pop('data_format_version',None)
+            return header,header_info,versioned_header
+        if 'info' in archive_names:
+            info_serialized=ZstdDecompressor().decompress(zip_file.read('info'))
+            header_info=unpackb(info_serialized,strict_map_key=False)
+        elif 'HEADER_INFO' in archive_names:
+            header_info=unpackb(zip_file.read('HEADER_INFO'),strict_map_key=False)
+        else:
+            header_info={}
+        if isinstance(header_info,dict):
+            header_info=dict(header_info)
+            header_info.pop('data_format_version',None)
+        if isinstance(decoded,dict):
+            decoded=dict(decoded)
+            decoded['data_format_version']=version
+        return decoded,header_info,versioned_header
+    if 'HEADER' in archive_names:
+        header=unpackb(zip_file.read('HEADER'),strict_map_key=False)
+        if 'info' in archive_names:
+            info_serialized=ZstdDecompressor().decompress(zip_file.read('info'))
+            header_info=unpackb(info_serialized,strict_map_key=False)
+        elif 'HEADER_INFO' in archive_names:
+            header_info=unpackb(zip_file.read('HEADER_INFO'),strict_map_key=False)
+        else:
+            header_info={}
+        return header,header_info,'HEADER'
+    if 'header' in archive_names:
+        serialized=ZstdDecompressor().decompress(zip_file.read('header'))
+        return loads(serialized),{},'header'
+    raise KeyError('record header component is missing')
+
+def read_record_header(zip_file):
+    header,_header_info,component_name=read_record_header_parts(zip_file)
+    return header,component_name
+
+def read_record_header_info(zip_file):
+    archive_names=set(zip_file.namelist())
+    has_versioned_header=any(
+        name==f'header.{version}'
+        for name in archive_names
+        for version in (DATA_FORMAT_VERSION_OLD,*DATA_FORMAT_VERSION_CURRENT_LAYOUT)
+    )
+    if 'info' in archive_names or has_versioned_header:
+        _header,header_info,component_name=read_record_header_parts(zip_file)
+        return header_info,component_name
+    if 'HEADER_INFO' in archive_names:
+        return unpackb(zip_file.read('HEADER_INFO'),strict_map_key=False),'HEADER_INFO'
+    raise KeyError('record header info component is missing')
 
 def copy_current_record_components(source_zip,target_zip,header,progress_callback=None,cancel_check=None):
     normalize_header_component_names(header)
@@ -519,18 +609,34 @@ def copy_current_record_components(source_zip,target_zip,header,progress_callbac
 def header_data_parts(header):
     header_data=header.__dict__
     header_basic={key:value for key,value in header_data.items() if key in header_basic_fields}
-    header_info={key:value for key,value in header_data.items() if key not in header_basic_fields and key not in occupancy_header_fields and key not in obsolete_header_fields}
+    header_info={
+        key:value for key,value in header_data.items()
+        if key not in header_basic_fields
+        and key not in occupancy_header_fields
+        and key not in obsolete_header_fields
+        and key!='data_format_version'
+    }
     return header_basic,header_info
 
 def write_record_headers(zip_file,header,diagnostic_json=False):
     normalize_header_component_names(header)
     header_basic,header_info=header_data_parts(header)
     if diagnostic_json:
-        zip_file.writestr('HEADER.json',json_dumps(header_basic,ensure_ascii=False,indent=2,sort_keys=True))
-        zip_file.writestr('HEADER_INFO.json',json_dumps(header_info,ensure_ascii=False,indent=2,sort_keys=True))
+        zip_file.writestr(
+            f'header.{header.data_format_version}.json',
+            json_dumps(
+                {'header':header_basic,'info':header_info},
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            ),
+        )
     else:
-        zip_file.writestr('HEADER',packb(header_basic))
-        zip_file.writestr('HEADER_INFO',packb(header_info))
+        compressor=ZstdCompressor()
+        zip_file.writestr(
+            f'header.{header.data_format_version}',
+            compressor.compress(packb({'header':header_basic,'info':header_info})),
+        )
 
 #######################################################################
 class Header :
@@ -552,8 +658,6 @@ class Header :
         self.files_cde_quant = 0
         self.files_cde_quant_sum = 0
 
-        self.cde_size_extracted = 0
-
         self.items_names=0
         self.items_cd=0
 
@@ -570,8 +674,6 @@ class Header :
         self.creation_os,self.creation_host = f'{platform_system()} {platform_release()}',platform_node()
 
         self.compression_time = {}
-        self.compression_time['filestructure']=0
-        self.compression_time['filenames']=0
         self.compression_time['cd']=0
 
         self.history_stack=[ (CREATION_CODE,int(time())) ]

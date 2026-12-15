@@ -106,9 +106,10 @@ class GenericDialog:
         self.widget.clipboard_clear()
         self.widget.clipboard_append(what)
 
-    def copy_selection(self,event):
+    def copy_selection(self,event,text_widget=None):
+        source_widget=text_widget or event.widget
         try:
-            selection=event.widget.get('sel.first','sel.last')
+            selection=source_widget.get('sel.first','sel.last')
         except Exception:
             return 'break'
 
@@ -116,8 +117,11 @@ class GenericDialog:
         return 'break'
 
     def bind_copy_shortcuts(self,text_widget):
+        text_widget.configure(exportselection=False)
+        copy_command=lambda event:self.copy_selection(event,text_widget)
         for sequence in ('<Control-c>','<Control-Insert>'):
-            text_widget.bind(sequence,self.copy_selection)
+            text_widget.bind(sequence,copy_command)
+            self.widget.bind(sequence,copy_command)
 
     def set_mins(self,min_width,min_height):
         self.widget.minsize(min_width, min_height)
@@ -528,6 +532,8 @@ class TextDialogInfo(GenericDialog):
         #print('key_press dialogs')
 
         key=event.keysym
+        if event.state & 0x4 and key in ('c','C','Insert'):
+            return
 
         if key not in ("F3",'Up','Down','Next','Prior','Home','End','Delete','BackSpace'):
             if event.widget!=self.find_entry:

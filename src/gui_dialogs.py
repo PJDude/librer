@@ -206,7 +206,7 @@ class GuiDialogsMixin:
             self.simple_question_dialog.label.configure(justify='left')
             self.simple_question_dialog.cancel_button.configure(text=STR('Cancel'),compound='left')
             try:
-                self.simple_question_dialog.label.configure(font=('Courier', 10))
+                self.simple_question_dialog.label.configure(font=(fixed_width_font(self.simple_question_dialog.widget), 10))
             except:
                 try:
                     self.simple_question_dialog.label.configure(font=('TkFixedFont', 10))
@@ -786,7 +786,7 @@ class GuiDialogsMixin:
             self.cathy_import_brief_label=Label(self.cathy_import_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False,relief='groove',anchor='w',justify='left')
             self.cathy_import_brief_label.grid(row=0,column=0,sticky='news',padx=4,pady=4,columnspan=2)
             try:
-                self.cathy_import_brief_label.configure(font=('Courier', 10))
+                self.cathy_import_brief_label.configure(font=(fixed_width_font(self.cathy_import_brief_label), 10))
             except:
                 try:
                     self.cathy_import_brief_label.configure(font=('TkFixedFont', 10))
@@ -850,7 +850,7 @@ class GuiDialogsMixin:
             self.wii_import_brief_label=Label(self.wii_import_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False,relief='groove',anchor='w',justify='left')
             self.wii_import_brief_label.grid(row=0,column=0,sticky='news',padx=4,pady=4,columnspan=2)
             try:
-                self.wii_import_brief_label.configure(font=('Courier', 10))
+                self.wii_import_brief_label.configure(font=(fixed_width_font(self.wii_import_brief_label), 10))
             except:
                 try:
                     self.wii_import_brief_label.configure(font=('TkFixedFont', 10))
@@ -2083,7 +2083,7 @@ class GuiDialogsMixin:
                 bd=0,
                 relief='flat',
                 cursor='arrow',
-                font=('Courier', 10),
+                font=(preferred_fixed_width_font(), 10),
             )
             self.about_dialog.bind_copy_shortcuts(about_label)
             about_label.pack(expand=1,fill='both')
@@ -2096,7 +2096,7 @@ class GuiDialogsMixin:
                 if star_start:
                     star_end = about_label.index(f'{star_start}+{len(star_line)} chars')
                     about_label.tag_add(star_line,star_start,star_end)
-                    about_label.tag_configure(star_line,foreground='#B87333',font=('Courier',10,'bold'))
+                    about_label.tag_configure(star_line,foreground='#B87333',font=(preferred_fixed_width_font(),10,'bold'))
 
             self.about_star_label = about_label
             self.about_star_tags = (star_request1, star_request2)
@@ -2153,7 +2153,7 @@ class GuiDialogsMixin:
             self.license_dialog_created = True
 
             try:
-                lab_courier.configure(font=('Courier', 10))
+                lab_courier.configure(font=(preferred_fixed_width_font(), 10))
             except:
                 try:
                     lab_courier.configure(font=('TkFixedFont', 10))

@@ -341,14 +341,14 @@ class LibrerCoreImportMixin:
             new_file_path=None
             try:
                 with ZipFile(import_file, "r") as src_zip_file:
-                    legacy_format=False
-                    try:
-                        header_data=unpackb(src_zip_file.read('HEADER'),strict_map_key=False)
-                        header=Header()
+                    header_data,header_info,header_component=read_record_header_parts(src_zip_file)
+                    header=Header()
+                    if isinstance(header_data,dict):
                         header.__dict__.update(header_data)
-                    except Exception:
-                        header_ser_compr = src_zip_file.read('header')
-                        header=loads(ZstdDecompressor().decompress(header_ser_compr))
+                    else:
+                        header=header_data
+                    legacy_format=False
+                    if header_component=='header':
                         legacy_format=True
 
                     new_file_path=path_join(
@@ -365,10 +365,14 @@ class LibrerCoreImportMixin:
                         if progress_callback:
                             progress_callback(import_index+1,import_total,record_name,'Copying current-format record')
                         if header.data_format_version==DATA_FORMAT_VERSION:
-                            header.__dict__.update(unpackb(src_zip_file.read('HEADER_INFO'),strict_map_key=False))
+                            header.__dict__.update(header_info)
                         temp_new_header=deepcopy(header)
                         temp_new_header.data_format_version=DATA_FORMAT_VERSION
-                        temp_new_header.history_stack.append((IMPORT_CODE,int(time()),import_file))
+                        temp_new_header.history_stack.append((
+                            IMPORT_CODE,
+                            next_history_timestamp(temp_new_header.history_stack),
+                            import_file,
+                        ))
 
                         report_component_progress=(
                             (lambda stage: progress_callback(import_index+1,import_total,record_name,stage))
@@ -406,7 +410,11 @@ class LibrerCoreImportMixin:
                                 raise ValueError(f'cannot convert custom data from {import_file}')
 
                         legacy_record.header.data_format_version=DATA_FORMAT_VERSION
-                        legacy_record.header.history_stack.append((IMPORT_CODE,int(time()),import_file))
+                        legacy_record.header.history_stack.append((
+                            IMPORT_CODE,
+                            next_history_timestamp(legacy_record.header.history_stack),
+                            import_file,
+                        ))
                         if progress_callback:
                             progress_callback(import_index+1,import_total,record_name,'Compressing converted record')
                         report_component_progress=(
