@@ -41,8 +41,9 @@ def set_geometry_by_parent(widget,parent):
 locked_by_child={}
 
 class GenericDialog:
-    def __init__(self,parent,icon,bg_color,title,pre_show=None,post_close=None,min_width=600,min_height=400,geometry_key=None):
+    def __init__(self,parent,icon,bg_color,title,pre_show=None,post_close=None,min_width=600,min_height=400,geometry_key=None,modal=True):
         self.bg_color=bg_color
+        self.modal=modal
 
         self.icon = icon
         self.widget = widget = Toplevel(parent,bg=self.bg_color,bd=0, relief='flat')
@@ -203,21 +204,25 @@ class GenericDialog:
             child_widget.focus_set()
 
     def show(self,wait=True):
-        self.parent.config(cursor="watch")
-        self.parent.update()
+        if self.modal:
+            self.parent.config(cursor="watch")
+            self.parent.update()
 
         widget = self.widget
 
-        if self.pre_show:
+        if self.modal and self.pre_show:
             self.pre_show(new_widget=widget)
 
         widget.wm_transient(self.parent)
 
         global locked_by_child
-        locked_by_child[self.parent]=widget
-
-        self.focus_restore=True
-        self.pre_focus=self.parent.focus_get()
+        if self.modal:
+            locked_by_child[self.parent]=widget
+            self.focus_restore=True
+            self.pre_focus=self.parent.focus_get()
+        else:
+            self.focus_restore=False
+            self.pre_focus=None
 
         widget.update()
         saved_geometry=self.get_saved_geometry()
@@ -256,7 +261,7 @@ class GenericDialog:
         except Exception as e:
             print(e)
 
-        if wait:
+        if wait and self.modal:
             widget.wait_variable(self.wait_var)
 
     def hide(self,force_hide=False):
@@ -280,9 +285,10 @@ class GenericDialog:
             except Exception as e:
                 pass
 
-            locked_by_child[self.parent]=None
+            if self.modal:
+                locked_by_child[self.parent]=None
 
-            if self.post_close:
+            if self.modal and self.post_close:
                 self.post_close()
 
             if self.focus_restore:
@@ -292,7 +298,8 @@ class GenericDialog:
                     self.parent.focus_set()
 
             self.wait_var.set(True)
-            self.parent.config(cursor="")
+            if self.modal:
+                self.parent.config(cursor="")
 
 class LabelDialog(GenericDialog):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=300,min_height=120):
@@ -460,8 +467,8 @@ class TextDialogInfo(GenericDialog):
             self.text_vsb.set(v1,v2)
             self.text_vsb.grid()
 
-    def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=1000,min_height=600):
-        super().__init__(parent,icon,bg_color,'',pre_show,post_close,min_width,min_height)
+    def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=1000,min_height=600,modal=True):
+        super().__init__(parent,icon,bg_color,'',pre_show,post_close,min_width,min_height,modal=modal)
 
         self.message = ''
 
@@ -631,7 +638,7 @@ class TextDialogInfo(GenericDialog):
         self.clip_copy(self.message)
         self.copy_button.configure(state='disabled')
 
-    def show(self,title='',message='',uplabel_text=''):
+    def set_content(self,title='',message='',uplabel_text=''):
         self.widget.title(title)
 
         if uplabel_text:
@@ -649,10 +656,13 @@ class TextDialogInfo(GenericDialog):
         self_text.configure(state='disabled')
 
         self.copy_button.configure(state='normal')
-
+        self.find_var.set('')
         self.find_key_binding()
         self.focus = self_text
-        super().show()
+
+    def show(self,title='',message='',uplabel_text='',wait=True):
+        self.set_content(title,message,uplabel_text)
+        super().show(wait)
 
 class TextDialogQuestion(_DialogOkAction, TextDialogInfo):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=800,min_height=400,image=''):

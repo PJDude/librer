@@ -1356,6 +1356,7 @@ class GuiNavigationMixin:
             self.current_subpath_list = None
 
         self.toolbar_refresh()
+        self.custom_data_preview_selection_changed(item)
     def tree_configure(self):
         try:
             self.rows_all = int(self.tree.winfo_height() / self.rowhight -5 )

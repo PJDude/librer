@@ -25,6 +25,11 @@
 ####################################################################################
 
 """GuiRecords methods extracted from librer.py."""
+from os import stat as os_stat
+from queue import Empty, Full, Queue
+from threading import Thread
+from tkinter import TclError
+
 from librer import *
 from gui_decorators import block, block_and_log, key_press_guard, logwrapper, restore_status_line
 
@@ -1388,72 +1393,283 @@ class GuiRecordsMixin:
                     else:
                         self.main.after_idle(self.show_customdata)
         return "break"
+    def _custom_data_preview_is_open(self):
+        if not self.text_custom_data_dialog_created:
+            return False
+        try:
+            return self.text_custom_data_dialog.widget.state()!='withdrawn'
+        except TclError:
+            return False
+    def _set_custom_data_preview_content(self,title,message,uplabel_text=''):
+        dialog=self.text_custom_data_dialog
+        try:
+            if dialog.widget.state()=='withdrawn':
+                dialog.show(title,message,uplabel_text,wait=False)
+            else:
+                dialog.set_content(title,message,uplabel_text)
+        except TclError as exc:
+            l_error(f'cannot update Custom Data preview: {exc}')
+    def _ensure_custom_data_preview_worker(self):
+        if not hasattr(self,'custom_data_preview_requests'):
+            self.custom_data_preview_requests=Queue(maxsize=1)
+            self.custom_data_preview_results=Queue(maxsize=1)
+            self.custom_data_preview_worker_started=False
+            self.custom_data_preview_poll_after=None
+            self.custom_data_preview_request_id=getattr(
+                self,
+                'custom_data_preview_request_id',
+                0,
+            )
+            self.custom_data_preview_pending=False
+
+        if not self.custom_data_preview_worker_started:
+            self.custom_data_preview_worker_started=True
+            Thread(target=self._custom_data_preview_worker,daemon=True).start()
+    def _custom_data_preview_worker(self):
+        cached_record_path=None
+        cached_record_mtime_ns=None
+        cached_record=None
+
+        while True:
+            try:
+                request=self.custom_data_preview_requests.get(timeout=30)
+            except Empty:
+                cached_record_path=None
+                cached_record_mtime_ns=None
+                cached_record=None
+                continue
+            request_id=request['request_id']
+            record_path=request['record_path']
+
+            try:
+                record_mtime_ns=os_stat(record_path).st_mtime_ns
+                if cached_record_path!=record_path or cached_record_mtime_ns!=record_mtime_ns:
+                    cached_record_path=None
+                    cached_record_mtime_ns=None
+                    cached_record=None
+
+                    preview_record=request['record_class']()
+                    if load_error:=preview_record.load(record_path):
+                        raise RuntimeError(str(load_error))
+                    if os_stat(record_path).st_mtime_ns!=record_mtime_ns:
+                        raise RuntimeError('Record changed while loading its Custom Data.')
+
+                    cached_record=preview_record
+                    cached_record_path=record_path
+                    cached_record_mtime_ns=record_mtime_ns
+
+                if not cached_record.header.items_cd:
+                    result={'kind':'none'}
+                else:
+                    if not cached_record.decompressed_filestructure:
+                        if not cached_record.decompress_filestructure():
+                            raise RuntimeError('Cannot load the record file structure.')
+
+                    cd_index=cached_record.cd_indexes.get(request['data_index'])
+                    if cd_index is None:
+                        result={'kind':'none'}
+                    else:
+                        if type(cd_index) is not int or cd_index<0:
+                            raise ValueError(f'invalid Custom Data index: {cd_index!r}')
+                        if not cached_record.decompressed_customdata:
+                            if not cached_record.decompress_customdata():
+                                raise RuntimeError('Cannot load the record Custom Data.')
+                        if cd_index>=len(cached_record.customdata):
+                            raise ValueError(f'Custom Data index {cd_index} is out of range.')
+
+                        cd_field=cached_record.customdata[cd_index]
+                        if not isinstance(cd_field,(tuple,list)) or len(cd_field)<3:
+                            raise ValueError(f'invalid Custom Data entry at index {cd_index}.')
+
+                        cd_data=cd_field[2]
+                        if not cd_data:
+                            result={'kind':'empty'}
+                        else:
+                            cde_list=getattr(cached_record.header,'cde_list',())
+                            if not isinstance(cde_list,(list,tuple)):
+                                cde_list=()
+                            result={
+                                'kind':'data',
+                                'file_path':request['file_path'],
+                                'text':str(cd_data),
+                                'rule_nr':cd_field[0],
+                                'returncode':cd_field[1],
+                                'cde_list':cde_list,
+                            }
+
+                if os_stat(record_path).st_mtime_ns!=record_mtime_ns:
+                    cached_record_path=None
+                    cached_record_mtime_ns=None
+                    cached_record=None
+                    raise RuntimeError('Record changed while loading its Custom Data.')
+            except Exception as exc:
+                result={'kind':'error','message':str(exc)}
+
+            try:
+                self.custom_data_preview_results.put_nowait((request_id,result))
+            except Full:
+                try:
+                    self.custom_data_preview_results.get_nowait()
+                except Empty:
+                    pass
+                self.custom_data_preview_results.put_nowait((request_id,result))
+    def _schedule_custom_data_preview_poll(self):
+        if self.custom_data_preview_poll_after is None:
+            self.custom_data_preview_poll_after=self.main.after(
+                40,
+                self._poll_custom_data_preview_results,
+            )
+    def _poll_custom_data_preview_results(self):
+        self.custom_data_preview_poll_after=None
+        latest_result=None
+
+        while True:
+            try:
+                result_request_id,result=self.custom_data_preview_results.get_nowait()
+            except Empty:
+                break
+            if result_request_id==self.custom_data_preview_request_id:
+                latest_result=result
+
+        if latest_result is not None:
+            self.custom_data_preview_pending=False
+            if self._custom_data_preview_is_open():
+                self._display_custom_data_preview_result(latest_result)
+
+        if self.custom_data_preview_pending and self._custom_data_preview_is_open():
+            self._schedule_custom_data_preview_poll()
+        else:
+            self.custom_data_preview_pending=False
+    def _display_custom_data_preview_result(self,result):
+        kind=result['kind']
+        if kind=='none':
+            self._set_custom_data_preview_content(
+                STR('Custom Data'),
+                STR('No Custom data.'),
+            )
+            return
+        if kind=='empty':
+            self._set_custom_data_preview_content(
+                STR('Custom Data'),
+                STR('Custom Data is empty'),
+            )
+            return
+        if kind=='error':
+            self._set_custom_data_preview_content(
+                STR('Custom Data Info Error'),
+                result['message'],
+            )
+            return
+
+        file_path=result['file_path']
+        command_info=STR('Imported custom data')
+        shell_info=STR('No')
+        timeout_info=''
+        cde_list=result['cde_list']
+        rule_nr=result['rule_nr']
+        if isinstance(rule_nr,int) and 0<=rule_nr<len(cde_list):
+            try:
+                (
+                    expressions,use_smin,smin_int,use_smax,smax_int,
+                    executable,parameters,shell,timeout,crc,
+                )=cde_list[rule_nr]
+                _command,command_info=get_command(
+                    executable,
+                    parameters,
+                    file_path,
+                    shell,
+                )
+                shell_info=(STR('No'),STR('Yes'))[bool(shell)]
+                timeout_info=f'\ntimeout:{timeout}' if timeout else ''
+            except (AttributeError,IndexError,TypeError,ValueError):
+                command_info=STR('Imported custom data')
+                shell_info=STR('No')
+                timeout_info=''
+
+        cd_text=result['text']
+        self._set_custom_data_preview_content(
+            STR('Custom Data of') + f': {file_path}',
+            cd_text,
+            f'{command_info}\n\nshell:{shell_info}{timeout_info}'
+            f'\nreturncode:{result["returncode"]}'
+            f'\nsize:{bytes_to_str(asizeof(cd_text))}',
+        )
+    def _request_custom_data_preview(self,item,open_dialog=False):
+        if open_dialog:
+            self.get_text_custom_data_dialog()
+        elif not self._custom_data_preview_is_open():
+            return False
+
+        self.custom_data_preview_request_id=getattr(
+            self,
+            'custom_data_preview_request_id',
+            0,
+        )+1
+        request_id=self.custom_data_preview_request_id
+        self.custom_data_preview_pending=False
+
+        if hasattr(self,'custom_data_preview_requests'):
+            try:
+                self.custom_data_preview_requests.get_nowait()
+            except Empty:
+                pass
+
+        title=STR('Custom Data')
+        no_data_message=STR('No Custom data.')
+        if item and item in self.item_to_data_index:
+            record_item,record_name,subpath_list=self.get_item_record(item)
+            record=self.item_to_record.get(record_item)
+            data_index=self.item_to_data_index[item]
+            if record and type(data_index) is int and getattr(record.header,'items_cd',0):
+                file_path=normpath(sep.join([
+                    record.header.scan_path,
+                    sep.join(subpath_list),
+                ]))
+                request={
+                    'request_id':request_id,
+                    'record_class':record.__class__,
+                    'record_path':record.file_path,
+                    'file_path':file_path,
+                    'data_index':data_index,
+                }
+                self._set_custom_data_preview_content(
+                    title,
+                    STR('loading Custom Data ...'),
+                )
+                self._ensure_custom_data_preview_worker()
+                try:
+                    self.custom_data_preview_requests.put_nowait(request)
+                except Full:
+                    try:
+                        self.custom_data_preview_requests.get_nowait()
+                    except Empty:
+                        pass
+                    self.custom_data_preview_requests.put_nowait(request)
+                self.custom_data_preview_pending=True
+                self._schedule_custom_data_preview_poll()
+                return True
+
+        self._set_custom_data_preview_content(title,no_data_message)
+        return False
+    def custom_data_preview_selection_changed(self,item):
+        if self._custom_data_preview_is_open():
+            self._request_custom_data_preview(item)
     @logwrapper
     def show_customdata(self):
-        if not self.block_processing_stack:
-            item=self.tree.focus()
-            if item:
-                error_infos=[]
-                try:
-                    kind = self.tree.set(item,'kind')
-
-                    if kind in (self.GROUP,self.DIR,self.DIRLINK):
-                        return False
-
-                    if self.tree.tag_has(self.RECORD,item) or self.tree.tag_has(self.RECORD_RAW,item):
-                        #self.record_info()
-                        return False
-                    else:
-                        record_item,record_name,subpath_list = self.get_item_record(item)
-                        record = self.item_to_record[record_item]
-
-                        if item in self.item_to_data_index: #dla rekordu nie spelnione
-                            data_index=self.item_to_data_index[item]
-
-                            cd_index=record.cd_indexes.get(data_index)
-
-                            if cd_index is not None:
-                                error_infos.append(f'{cd_index=},type:{type(cd_index)}')
-
-                                self.access_customdata(record)
-                                cd_field = record.customdata[cd_index]
-
-                                error_infos.append(' '.join(str(cd_field)))
-                                if cd_data := cd_field[2]:
-                                    rule_nr=cd_field[0]
-                                    returncode=cd_field[1]
-
-                                    cde_list=getattr(record.header,'cde_list',())
-                                    if not isinstance(cde_list,(list,tuple)):
-                                        cde_list=()
-                                    file_path = normpath(sep.join([record.header.scan_path,sep.join(subpath_list)]))
-                                    if (
-                                        isinstance(rule_nr,int)
-                                        and 0<=rule_nr<len(cde_list)
-                                    ):
-                                        expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc = cde_list[rule_nr]
-                                        _command,command_info = get_command(executable,parameters,file_path,shell)
-                                        shell_info = (STR('No'),STR('Yes'))[shell]
-                                        timeout_info = f'\ntimeout:{timeout}' if timeout else ''
-                                    else:
-                                        command_info=STR('Imported custom data')
-                                        shell_info=STR('No')
-                                        timeout_info=''
-
-                                    cd_txt = str(cd_data)
-                                    custom_data_dialog=self.get_text_custom_data_dialog()
-                                    custom_data_dialog.show(STR('Custom Data of') + f': {file_path}',cd_txt,uplabel_text=f"{command_info}\n\nshell:{shell_info}{timeout_info}\nreturncode:{returncode}\nsize:{bytes_to_str(asizeof(cd_txt))}")
-                                    self.store_text_dialog_fields(custom_data_dialog)
-                                    return True
-
-                            self.info_dialog_on_main.show(STR('Information'),STR('No Custom data.'))
-                        else:
-                            self.info_dialog_on_main.show(STR('Information'),STR('Node without index!.'))
-
-                except Exception as e:
-                    self.info_dialog_on_main.show('Custom Data Info Error',str(e) + ('\n' + '\n'.join(error_infos)) if error_infos else '')
-
-        return False
+        if self.block_processing_stack:
+            return False
+        item=self.tree.focus()
+        if not item:
+            return False
+        kind=self.tree.set(item,'kind')
+        if (
+            kind in (self.GROUP,self.DIR,self.DIRLINK)
+            or self.tree.tag_has(self.RECORD,item)
+            or self.tree.tag_has(self.RECORD_RAW,item)
+        ):
+            return False
+        self._request_custom_data_preview(item,open_dialog=True)
+        return True
     @restore_status_line
     def record_info(self):
         if self.block_processing_stack or not self.current_record:

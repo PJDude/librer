@@ -184,7 +184,7 @@ class GuiDialogsMixin:
         if not self.text_custom_data_dialog_created:
             self.status(STR("Creating dialog ..."))
 
-            self.text_custom_data_dialog = TextDialogInfo(self.main,self.main_icon_tuple,self.bg_color,pre_show=self.pre_show,post_close=self.post_close)
+            self.text_custom_data_dialog = TextDialogInfo(self.main,self.main_icon_tuple,self.bg_color,modal=False)
             self.text_custom_data_dialog.geometry_key='custom_data'
             self.fix_text_dialog(self.text_custom_data_dialog)
 
