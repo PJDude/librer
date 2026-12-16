@@ -27,8 +27,145 @@
 ####################################################################################
 
 from core_base import *
+from csv import reader as csv_reader
+from binascii import b2a_hex
+from struct import calcsize,unpack
 
 class LibrerCoreImportDataMixin:
+    def parse_vvv_file(self,pathcatname):
+        rows=set()
+        with open(pathcatname,'r',encoding='utf-8',newline='') as source_file:
+            for row in csv_reader(source_file,delimiter='|',quotechar='"'):
+                if row:
+                    rows.add(tuple(row))
+
+        processed_paths={}
+        processed_dates={}
+        processed_sizes={}
+
+        def process_path(path):
+            if path not in processed_paths:
+                processed_paths[path]=tuple(
+                    path.replace('\\','/').strip('/').split('/')
+                )
+            return processed_paths[path]
+
+        def process_date(date):
+            if date not in processed_dates:
+                try:
+                    parsed_date=parse_datetime(date)
+                    processed_dates[date]=(
+                        int(mktime(parsed_date.timetuple())) if parsed_date else 0
+                    )
+                except (TypeError,ValueError,OverflowError):
+                    processed_dates[date]=0
+            return processed_dates[date]
+
+        def process_size(size):
+            if size not in processed_sizes:
+                try:
+                    processed_sizes[size]=int(size)
+                except (TypeError,ValueError,OverflowError):
+                    processed_sizes[size]=0
+            return processed_sizes[size]
+
+        volumes=defaultdict(set)
+        for row in rows:
+            try:
+                volume,path,name,size,_extension,mtime,description=row
+            except ValueError:
+                continue
+            volumes[volume].add((
+                volume,
+                process_path(path),
+                name,
+                process_size(size),
+                process_date(mtime),
+                description,
+            ))
+        return volumes
+
+    def parse_cathy_file(self,pathcatname):
+        ul_modulus=1_000_000_000
+        ul_magic_base=500_410_407
+        max_version=8
+
+        def readbuf(source,fmt):
+            size=calcsize(fmt)
+            data=source.read(size)
+            if len(data)!=size:
+                raise ValueError(f'unexpected end of Cathy file: {pathcatname}')
+            return unpack(fmt,data)[0]
+
+        def readstring(source):
+            chunks=[]
+            while True:
+                char=source.read(1)
+                if not char:
+                    raise ValueError(f'unexpected end of Cathy string: {pathcatname}')
+                if char==b'\x00':
+                    return b''.join(chunks).decode('latin1')
+                chunks.append(char)
+
+        self.log.info('caf_import:%s',pathcatname)
+        with open(pathcatname,'rb') as source:
+            magic=readbuf(source,'<L')
+            if magic<=0 or magic%ul_modulus!=ul_magic_base:
+                raise ValueError(f'incorrect Cathy magic number: {pathcatname}')
+            version=magic//ul_modulus
+            if version>2:
+                version=readbuf(source,'h')
+            if version>max_version:
+                raise ValueError(f'incompatible Cathy version {version}: {pathcatname}')
+
+            created=readbuf(source,'<L')
+            device=readstring(source) if version>=2 else ''
+            volume=readstring(source)
+            alias=readstring(source)
+            serial_bytes=source.read(4)
+            if len(serial_bytes)!=4:
+                raise ValueError(f'unexpected end of Cathy serial number: {pathcatname}')
+            serial_hex=b2a_hex(serial_bytes).decode().upper()
+            serial=''
+            while serial_hex:
+                serial+=serial_hex[-2:]
+                serial_hex=serial_hex[:-2]
+            serial_number=f'{serial[:4]}-{serial[4:]}'
+            comment=readstring(source) if version>=4 else ''
+            free_size=readbuf(source,'<f') if version>=1 else -1
+            archive=readbuf(source,'h') if version>=6 else 0
+            if archive==-1:
+                archive=0
+
+            folder_count=readbuf(source,'<l')
+            for folder_index in range(folder_count):
+                if folder_index==0 or version<=3:
+                    readstring(source)
+                if version>=3:
+                    readbuf(source,'<l')
+                    readbuf(source,'<d')
+
+            entries=defaultdict(set)
+            file_count=readbuf(source,'<l')
+            for _ in range(file_count):
+                date=readbuf(source,'<L')
+                if version<=6:
+                    length=readbuf(source,'<l')
+                    path_id=readbuf(source,'H')
+                elif version==7:
+                    length=readbuf(source,'<q')
+                    path_id=readbuf(source,'H')
+                else:
+                    length=readbuf(source,'<q')
+                    path_id=readbuf(source,'<L')
+                name=readstring(source)
+                entries[path_id].add((date,length,name))
+
+        return (
+            version,created,device,volume,alias,serial_number,comment,
+            free_size,archive,entries,
+        )
+
     def build_imported_fs(self,record,entries,results_queue_put=None):
         nodes={():0}
         record.fs_names=['']

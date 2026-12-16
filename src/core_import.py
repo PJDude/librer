@@ -30,6 +30,9 @@
 
 from core_base import *
 
+def _ignore_record_save_message(*_args,**_kwargs):
+    return None
+
 
 class LibrerCoreImportMixin:
     def import_records_wii_scan(self,import_filenames,res_list):
@@ -133,7 +136,7 @@ class LibrerCoreImportMixin:
             make_record_filename(volumename,'import-vvv',self.db_dir),
         )
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
+        new_record.save(_ignore_record_save_message,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 
@@ -186,7 +189,7 @@ class LibrerCoreImportMixin:
             make_record_filename(label,'import-cathy',self.db_dir),
         )
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
+        new_record.save(_ignore_record_save_message,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 
@@ -239,7 +242,7 @@ class LibrerCoreImportMixin:
             make_record_filename(label,'import-cathy',self.db_dir),
         )
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
+        new_record.save(_ignore_record_save_message,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 
@@ -315,7 +318,7 @@ class LibrerCoreImportMixin:
             make_record_filename(label,'import-wii',self.db_dir),
         )
 
-        new_record.save(print,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
+        new_record.save(_ignore_record_save_message,file_path=new_file_path,compression_level=compression_level,progress_callback=progress_callback)
 
         self.records.remove(new_record)
 

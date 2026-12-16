@@ -33,6 +33,270 @@ class LANGUAGES:
     lang_dict={'Polski':'pl','English':'en','Español':'es','Русский':'ru','Deutsch':'de','Italiano':'it','Français':'fr'}
 
     STR_DICT={
+        'Command-line tools for creating, searching, decoding, and importing records.': {
+            'pl': 'Narzędzia wiersza poleceń do tworzenia, wyszukiwania, dekodowania i importowania rekordów.',
+            'es': 'Herramientas de línea de comandos para crear, buscar, decodificar e importar registros.',
+            'ru': 'Инструменты командной строки для создания, поиска, декодирования и импорта записей.',
+            'de': 'Befehlszeilenwerkzeuge zum Erstellen, Suchen, Dekodieren und Importieren von Datensätzen.',
+            'it': 'Strumenti da riga di comando per creare, cercare, decodificare e importare record.',
+            'fr': 'Outils en ligne de commande pour créer, rechercher, décoder et importer des enregistrements.'
+        },
+        'Commands': {
+            'pl': 'Polecenia',
+            'es': 'Comandos',
+            'ru': 'Команды',
+            'de': 'Befehle',
+            'it': 'Comandi',
+            'fr': 'Commandes'
+        },
+        'scan a path and create a Librer record': {
+            'pl': 'zeskanuj ścieżkę i utwórz rekord Librer',
+            'es': 'explora una ruta y crea un registro Librer',
+            'ru': 'просканировать путь и создать запись Librer',
+            'de': 'einen Pfad scannen und einen Librer-Datensatz erstellen',
+            'it': 'scansiona un percorso e crea un record Librer',
+            'fr': 'parcourir un chemin et créer un enregistrement Librer'
+        },
+        'Create a record by scanning the path configured in the communication directory.': {
+            'pl': 'Utwórz rekord, skanując ścieżkę skonfigurowaną w katalogu komunikacyjnym.',
+            'es': 'Crea un registro explorando la ruta configurada en el directorio de comunicación.',
+            'ru': 'Создаёт запись, сканируя путь, заданный в каталоге обмена.',
+            'de': 'Erstellt einen Datensatz durch Scannen des im Kommunikationsverzeichnis angegebenen Pfads.',
+            'it': 'Crea un record scansionando il percorso configurato nella directory di comunicazione.',
+            'fr': 'Crée un enregistrement en parcourant le chemin configuré dans le répertoire de communication.'
+        },
+        'search a Librer record': {
+            'pl': 'wyszukaj dane w rekordzie Librer',
+            'es': 'busca en un registro Librer',
+            'ru': 'выполнить поиск в записи Librer',
+            'de': 'einen Librer-Datensatz durchsuchen',
+            'it': 'cerca in un record Librer',
+            'fr': 'rechercher dans un enregistrement Librer'
+        },
+        'Search one record using parameters from librer.search.json in the communication directory.': {
+            'pl': 'Wyszukaj w rekordzie według parametrów z pliku librer.search.json w katalogu komunikacyjnym.',
+            'es': 'Busca en un registro con los parámetros de librer.search.json en el directorio de comunicación.',
+            'ru': 'Выполняет поиск в записи по параметрам из librer.search.json в каталоге обмена.',
+            'de': 'Durchsucht einen Datensatz anhand der Parameter aus librer.search.json im Kommunikationsverzeichnis.',
+            'it': 'Cerca in un record usando i parametri di librer.search.json nella directory di comunicazione.',
+            'fr': 'Recherche dans un enregistrement selon les paramètres de librer.search.json dans le répertoire de communication.'
+        },
+        'convert a record into readable JSON': {
+            'pl': 'przekonwertuj rekord do czytelnego JSON',
+            'es': 'convierte un registro a JSON legible',
+            'ru': 'преобразовать запись в читаемый JSON',
+            'de': 'einen Datensatz in lesbares JSON umwandeln',
+            'it': 'converti un record in JSON leggibile',
+            'fr': 'convertir un enregistrement en JSON lisible'
+        },
+        'Decode the record header, filesystem entries, and custom data into an indented UTF-8 JSON document.': {
+            'pl': 'Zapisuje nagłówek rekordu, wpisy systemu plików i dane własne w czytelnym dokumencie JSON UTF-8.',
+            'es': 'Guarda la cabecera, las entradas del sistema de archivos y los datos personalizados en un documento JSON UTF-8 legible.',
+            'ru': 'Сохраняет заголовок записи, элементы файловой системы и пользовательские данные в читаемый документ JSON UTF-8.',
+            'de': 'Speichert Datensatzkopf, Dateisystemeinträge und benutzerdefinierte Daten als eingerücktes UTF-8-JSON-Dokument.',
+            'it': 'Salva intestazione, voci del file system e dati personalizzati in un documento JSON UTF-8 leggibile.',
+            'fr': 'Enregistre l’en-tête, les entrées du système de fichiers et les données personnalisées dans un document JSON UTF-8 lisible.'
+        },
+        'import a Librer record, converting older supported versions': {
+            'pl': 'zaimportuj rekord Librer, konwertując obsługiwane starsze wersje',
+            'es': 'importa un registro Librer y convierte las versiones antiguas compatibles',
+            'ru': 'импортировать запись Librer с преобразованием поддерживаемых старых версий',
+            'de': 'einen Librer-Datensatz importieren und unterstützte ältere Versionen konvertieren',
+            'it': 'importa un record Librer convertendo le versioni precedenti supportate',
+            'fr': 'importer un enregistrement Librer en convertissant les anciennes versions prises en charge'
+        },
+        'Copy a Librer record into a destination path and append an import event to its history.': {
+            'pl': 'Kopiuje rekord Librer do lokalizacji docelowej i dopisuje zdarzenie importu do jego historii.',
+            'es': 'Copia un registro Librer en la ruta de destino y añade un evento de importación a su historial.',
+            'ru': 'Копирует запись Librer в целевой путь и добавляет событие импорта в её историю.',
+            'de': 'Kopiert einen Librer-Datensatz an den Zielpfad und ergänzt dessen Verlauf um einen Importeintrag.',
+            'it': 'Copia un record Librer nel percorso di destinazione e aggiunge un evento di importazione alla cronologia.',
+            'fr': 'Copie un enregistrement Librer vers le chemin cible et ajoute un événement d’importation à son historique.'
+        },
+        'import a VVV pipe-delimited CSV catalog': {
+            'pl': 'zaimportuj katalog VVV z pliku CSV rozdzielanego znakiem |',
+            'es': 'importa un catálogo VVV desde un CSV delimitado por |',
+            'ru': 'импортировать каталог VVV из CSV с разделителем |',
+            'de': 'einen VVV-Katalog aus einer durch | getrennten CSV-Datei importieren',
+            'it': 'importa un catalogo VVV da un CSV delimitato da |',
+            'fr': 'importer un catalogue VVV depuis un CSV séparé par |'
+        },
+        'Import every volume found in a VVV CSV file as a separate record.': {
+            'pl': 'Importuje każdy wolumin znaleziony w pliku VVV CSV jako osobny rekord.',
+            'es': 'Importa cada volumen del archivo CSV de VVV como un registro independiente.',
+            'ru': 'Импортирует каждый том из CSV-файла VVV как отдельную запись.',
+            'de': 'Importiert jedes in der VVV-CSV-Datei gefundene Volume als separaten Datensatz.',
+            'it': 'Importa ogni volume trovato nel CSV VVV come record separato.',
+            'fr': 'Importe chaque volume trouvé dans le fichier CSV VVV comme enregistrement distinct.'
+        },
+        'import a Cathy CAF catalog': {
+            'pl': 'zaimportuj katalog Cathy w formacie CAF',
+            'es': 'importa un catálogo Cathy en formato CAF',
+            'ru': 'импортировать каталог Cathy в формате CAF',
+            'de': 'einen Cathy-Katalog im CAF-Format importieren',
+            'it': 'importa un catalogo Cathy in formato CAF',
+            'fr': 'importer un catalogue Cathy au format CAF'
+        },
+        'Import one Cathy CAF catalog into a Librer record.': {
+            'pl': 'Importuje jeden katalog Cathy CAF do rekordu Librer.',
+            'es': 'Importa un catálogo Cathy CAF en un registro Librer.',
+            'ru': 'Импортирует один каталог Cathy CAF в запись Librer.',
+            'de': 'Importiert einen Cathy-CAF-Katalog in einen Librer-Datensatz.',
+            'it': 'Importa un catalogo Cathy CAF in un record Librer.',
+            'fr': 'Importe un catalogue Cathy CAF dans un enregistrement Librer.'
+        },
+        'import a Where Is It? XML report': {
+            'pl': 'zaimportuj raport XML z programu Where Is It?',
+            'es': 'importa un informe XML de Where Is It?',
+            'ru': 'импортировать XML-отчёт Where Is It?',
+            'de': 'einen Where-Is-It?-XML-Bericht importieren',
+            'it': 'importa un report XML di Where Is It?',
+            'fr': 'importer un rapport XML de Where Is It?'
+        },
+        'Import one Where Is It? XML report into a Librer record.': {
+            'pl': 'Importuje jeden raport XML z programu Where Is It? do rekordu Librer.',
+            'es': 'Importa un informe XML de Where Is It? en un registro Librer.',
+            'ru': 'Импортирует один XML-отчёт Where Is It? в запись Librer.',
+            'de': 'Importiert einen Where-Is-It?-XML-Bericht in einen Librer-Datensatz.',
+            'it': 'Importa un report XML di Where Is It? in un record Librer.',
+            'fr': 'Importe un rapport XML de Where Is It? dans un enregistrement Librer.'
+        },
+        'output Librer record path': {
+            'pl': 'ścieżka wyjściowa rekordu Librer',
+            'es': 'ruta de salida del registro Librer',
+            'ru': 'путь для создаваемой записи Librer',
+            'de': 'Ausgabepfad des Librer-Datensatzes',
+            'it': 'percorso di output del record Librer',
+            'fr': 'chemin de sortie de l’enregistrement Librer'
+        },
+        'directory containing librer.create.json and the abort signal': {
+            'pl': 'katalog zawierający librer.create.json i plik sygnału przerwania',
+            'es': 'directorio con librer.create.json y la señal de cancelación',
+            'ru': 'каталог с librer.create.json и файлом сигнала отмены',
+            'de': 'Verzeichnis mit librer.create.json und dem Abbruchsignal',
+            'it': 'directory contenente librer.create.json e il segnale di interruzione',
+            'fr': 'répertoire contenant librer.create.json et le signal d’annulation'
+        },
+        'record to search': {
+            'pl': 'przeszukiwany rekord',
+            'es': 'registro que se va a buscar',
+            'ru': 'запись для поиска',
+            'de': 'zu durchsuchender Datensatz',
+            'it': 'record da cercare',
+            'fr': 'enregistrement à rechercher'
+        },
+        'directory containing librer.search.json and the abort signal': {
+            'pl': 'katalog zawierający librer.search.json i plik sygnału przerwania',
+            'es': 'directorio con librer.search.json y la señal de cancelación',
+            'ru': 'каталог с librer.search.json и файлом сигнала отмены',
+            'de': 'Verzeichnis mit librer.search.json und dem Abbruchsignal',
+            'it': 'directory contenente librer.search.json e il segnale di interruzione',
+            'fr': 'répertoire contenant librer.search.json et le signal d’annulation'
+        },
+        'record to decode': {
+            'pl': 'dekodowany rekord',
+            'es': 'registro que se va a decodificar',
+            'ru': 'запись для декодирования',
+            'de': 'zu dekodierender Datensatz',
+            'it': 'record da decodificare',
+            'fr': 'enregistrement à décoder'
+        },
+        'optional internal communication directory': {
+            'pl': 'opcjonalny wewnętrzny katalog komunikacyjny',
+            'es': 'directorio interno de comunicación opcional',
+            'ru': 'необязательный внутренний каталог обмена',
+            'de': 'optionales internes Kommunikationsverzeichnis',
+            'it': 'directory interna di comunicazione facoltativa',
+            'fr': 'répertoire interne de communication facultatif'
+        },
+        'JSON output path (default: RECORD_PATH.json)': {
+            'pl': 'ścieżka wyjściowa JSON (domyślnie: RECORD_PATH.json)',
+            'es': 'ruta de salida JSON (por defecto: RECORD_PATH.json)',
+            'ru': 'путь выходного JSON (по умолчанию: RECORD_PATH.json)',
+            'de': 'JSON-Ausgabepfad (Standard: RECORD_PATH.json)',
+            'it': 'percorso JSON di output (predefinito: RECORD_PATH.json)',
+            'fr': 'chemin du JSON de sortie (par défaut : RECORD_PATH.json)'
+        },
+        'By default, writes RECORD_PATH.json next to the source record.': {
+            'pl': 'Domyślnie zapisuje plik RECORD_PATH.json obok rekordu źródłowego.',
+            'es': 'De forma predeterminada, escribe RECORD_PATH.json junto al registro de origen.',
+            'ru': 'По умолчанию файл RECORD_PATH.json создаётся рядом с исходной записью.',
+            'de': 'Standardmäßig wird RECORD_PATH.json neben dem Quelldatensatz gespeichert.',
+            'it': 'Per impostazione predefinita, scrive RECORD_PATH.json accanto al record di origine.',
+            'fr': 'Par défaut, écrit RECORD_PATH.json à côté de l’enregistrement source.'
+        },
+        'source Librer record': {
+            'pl': 'źródłowy rekord Librer',
+            'es': 'registro Librer de origen',
+            'ru': 'исходная запись Librer',
+            'de': 'Librer-Quelldatensatz',
+            'it': 'record Librer di origine',
+            'fr': 'enregistrement Librer source'
+        },
+        'destination record path; must not already exist': {
+            'pl': 'docelowa ścieżka rekordu; plik nie może już istnieć',
+            'es': 'ruta del registro de destino; el archivo no debe existir',
+            'ru': 'путь целевой записи; файл не должен уже существовать',
+            'de': 'Zielpfad des Datensatzes; die Datei darf noch nicht existieren',
+            'it': 'percorso del record di destinazione; il file non deve già esistere',
+            'fr': 'chemin de destination ; le fichier ne doit pas déjà exister'
+        },
+        'VVV CSV catalog to import': {
+            'pl': 'katalog VVV CSV do zaimportowania',
+            'es': 'catálogo CSV de VVV que se va a importar',
+            'ru': 'CSV-каталог VVV для импорта',
+            'de': 'zu importierender VVV-CSV-Katalog',
+            'it': 'catalogo CSV VVV da importare',
+            'fr': 'catalogue CSV VVV à importer'
+        },
+        'Cathy CAF catalog to import': {
+            'pl': 'katalog Cathy CAF do zaimportowania',
+            'es': 'catálogo Cathy CAF que se va a importar',
+            'ru': 'каталог Cathy CAF для импорта',
+            'de': 'zu importierender Cathy-CAF-Katalog',
+            'it': 'catalogo Cathy CAF da importare',
+            'fr': 'catalogue Cathy CAF à importer'
+        },
+        'Where Is It? XML report to import': {
+            'pl': 'raport Where Is It? XML do zaimportowania',
+            'es': 'informe XML de Where Is It? que se va a importar',
+            'ru': 'XML-отчёт Where Is It? для импорта',
+            'de': 'zu importierender Where-Is-It?-XML-Bericht',
+            'it': 'report XML di Where Is It? da importare',
+            'fr': 'rapport XML Where Is It? à importer'
+        },
+        'destination directory (default: current directory)': {
+            'pl': 'katalog docelowy (domyślnie: bieżący katalog)',
+            'es': 'directorio de destino (por defecto: directorio actual)',
+            'ru': 'целевой каталог (по умолчанию: текущий каталог)',
+            'de': 'Zielverzeichnis (Standard: aktuelles Verzeichnis)',
+            'it': 'directory di destinazione (predefinita: directory corrente)',
+            'fr': 'répertoire de destination (par défaut : répertoire courant)'
+        },
+        'override the generated record label': {
+            'pl': 'nadpisz wygenerowaną etykietę rekordu',
+            'es': 'sustituye la etiqueta generada del registro',
+            'ru': 'переопределить автоматически созданную метку записи',
+            'de': 'die automatisch erzeugte Datensatzbezeichnung überschreiben',
+            'it': 'sostituisce l’etichetta generata del record',
+            'fr': 'remplacer le libellé généré de l’enregistrement'
+        },
+        'compression level from 0 to 22 (default: 9)': {
+            'pl': 'poziom kompresji od 0 do 22 (domyślnie: 9)',
+            'es': 'nivel de compresión de 0 a 22 (por defecto: 9)',
+            'ru': 'уровень сжатия от 0 до 22 (по умолчанию: 9)',
+            'de': 'Komprimierungsstufe von 0 bis 22 (Standard: 9)',
+            'it': 'livello di compressione da 0 a 22 (predefinito: 9)',
+            'fr': 'niveau de compression de 0 à 22 (par défaut : 9)'
+        },
+        'Example:': {
+            'pl': 'Przykład:',
+            'es': 'Ejemplo:',
+            'ru': 'Пример:',
+            'de': 'Beispiel:',
+            'it': 'Esempio:',
+            'fr': 'Exemple :'
+        },
         'Separate record per each disk (not recommended)': {
             'pl': 'Oddzielny rekord dla każdego dysku (nie rekomendowane)',
             'es': 'Registro separado por cada disco (no recomendado)',

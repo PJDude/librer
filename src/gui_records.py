@@ -685,9 +685,6 @@ class GuiRecordsMixin:
         self.scan_max_subprocesses_var.set(default_max_subprocesses)
         self.scan_max_subprocesses_var_int.set(default_max_subprocesses)
 
-        if not self.path_is_dropped:
-            self.set_scan_label_entry_values()
-
         group = None
         if self.current_group:
             group = self.current_group
@@ -742,8 +739,9 @@ class GuiRecordsMixin:
                 self.CDE_timeout_var_list[e].set('')
                 self.CDE_crc_var_list[e].set(False)
 
-            self.cfg.set(CFG_KEY_CDE_SETTINGS,[])
-            self.cfg.write()
+            if sklejka_settings:
+                self.cfg.set(CFG_KEY_CDE_SETTINGS,[])
+                self.cfg.write()
 
         for e in range(self.CDE_ENTRIES_MAX):
             self.use_checkbutton_mod(e,False)
@@ -1350,21 +1348,20 @@ class GuiRecordsMixin:
         self.main.clipboard_clear()
         self.main.clipboard_append(what)
         self.status(STR('Copied to clipboard:') + '"' + str(what) + '"')
-    def return_results_tree(self):
-        if item:=self.results_tree.focus():
-            try:
-                record,subpath_list,index = self.found_item_to_data[item]
+    def return_results_tree(self,event=None):
+        if not (item:=self.results_tree.focus()) or item not in self.found_item_to_data:
+            return
 
-                self.locate_found_item(item)
+        record,subpath_list,index = self.found_item_to_data[item]
 
-                self.current_record=record
-                self.set_find_result_record_index()
-                self.set_find_result_indexes(subpath_list)
+        self.locate_found_item(item)
 
-                self.find_results_close()
-            except:
-                #rekord nie zamyka
-                pass
+        self.current_record=record
+        self.set_find_result_record_index()
+        self.set_find_result_indexes(subpath_list)
+
+        self.find_results_close()
+        return 'break'
     def double_left_button_results_tree(self,event):
         if self.results_tree.identify("region", event.x, event.y) != 'heading':
             if item:=self.results_tree.identify('item',event.x,event.y):

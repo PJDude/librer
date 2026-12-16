@@ -1943,7 +1943,8 @@ class GuiDialogsMixin:
 
             results_tree.bind('<ButtonPress-1>', self.tree_on_mouse_button_press_search_results)
             results_tree.bind('<Double-Button-1>', self.double_left_button_results_tree)
-            results_tree.bind('<Return>', lambda event : self.return_results_tree())
+            results_tree.bind('<Return>', self.return_results_tree)
+            results_tree.bind('<KP_Enter>', self.return_results_tree)
 
             self.REAL_SORT_COLUMN_INDEX_RESULTS={}
 

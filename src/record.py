@@ -27,9 +27,16 @@
 ####################################################################################
 
 import sys
+import logging
 
-from os import name as os_name,remove
+from base64 import b64encode
+from locale import getlocale
+from os import environ,name as os_name,remove,replace as os_replace
 from os.path import exists as path_exists
+from os.path import abspath,basename,dirname,isdir,join as path_join,splitext
+from tempfile import NamedTemporaryFile
+from textwrap import indent as text_indent
+from zipfile import ZipFile
 
 from gc import disable as gc_disable
 
@@ -51,21 +58,147 @@ from collections import deque
 from core import *
 from core_base import CompressionCancelledError
 from core_record import PackCancelledError
+from text import LANGUAGES
+
+_cli_languages=LANGUAGES()
+_language_hint=environ.get('LIBRER_LANGUAGE') or getlocale()[0] or ''
+_language_code=_language_hint.replace('-','_').split('_',1)[0].lower()
+for _language_name,_supported_code in _cli_languages.lang_dict.items():
+    if (
+        _language_hint.casefold().startswith(_language_name.casefold())
+        or _language_code==_supported_code
+    ):
+        _cli_languages.set(_language_name)
+        break
+
+def _tr(text):
+    return _cli_languages.STR(text)
 
 sys.stdout.reconfigure(encoding='utf-8')
 
 def parse_args(ver):
     parser = ArgumentParser(
+        formatter_class=RawTextHelpFormatter,
+        prog='record.exe' if os_name=='nt' else 'record',
+        description=(
+            f'librer record version {ver}\n'
+            f'{_tr("Command-line tools for creating, searching, decoding, and importing records.")}\n\n'
+            'Copyright (c) 2023-2025 Piotr Jochymek\n'
+            'https://github.com/PJDude/librer'
+        ),
+    )
+    commands=parser.add_subparsers(
+        title=_tr('Commands'),
+        dest='command',
+        required=True,
+    )
+
+    create_parser=commands.add_parser(
+        'create',
+        help=_tr('scan a path and create a Librer record'),
+        description=_tr('Create a record by scanning the path configured in the communication directory.'),
+        usage='%(prog)s RECORD_PATH COMM_DIR',
+        formatter_class=RawTextHelpFormatter,
+        epilog=f'{_tr("Example:")}\n  record create /records/photos.librer /tmp/librer-job',
+    )
+    create_parser.add_argument('file',metavar='RECORD_PATH',help=_tr('output Librer record path'))
+    create_parser.add_argument('comm_dir',metavar='COMM_DIR',help=_tr('directory containing librer.create.json and the abort signal'))
+
+    search_parser=commands.add_parser(
+        'search',
+        help=_tr('search a Librer record'),
+        description=_tr('Search one record using parameters from librer.search.json in the communication directory.'),
+        usage='%(prog)s RECORD_PATH COMM_DIR',
+        formatter_class=RawTextHelpFormatter,
+        epilog=f'{_tr("Example:")}\n  record search /records/photos.librer /tmp/librer-job',
+    )
+    search_parser.add_argument('file',metavar='RECORD_PATH',help=_tr('record to search'))
+    search_parser.add_argument('comm_dir',metavar='COMM_DIR',help=_tr('directory containing librer.search.json and the abort signal'))
+
+    decode_parser=commands.add_parser(
+        'decode',
+        help=_tr('convert a record into readable JSON'),
+        description=_tr('Decode the record header, filesystem entries, and custom data into an indented UTF-8 JSON document.'),
+        usage='%(prog)s RECORD_PATH [COMM_DIR] [--output JSON_PATH]',
+        formatter_class=RawTextHelpFormatter,
+        epilog=(
+            f'{_tr("By default, writes RECORD_PATH.json next to the source record.")}\n'
+            f'{_tr("Example:")}\n'
+            '  record decode /records/photos.librer --output /tmp/photos.json'
+        ),
+    )
+    decode_parser.add_argument('file',metavar='RECORD_PATH',help=_tr('record to decode'))
+    decode_parser.add_argument('comm_dir',metavar='COMM_DIR',nargs='?',default='',help=_tr('optional internal communication directory'))
+    decode_parser.add_argument('--output',metavar='JSON_PATH',help=_tr('JSON output path (default: RECORD_PATH.json)'))
+
+    import_parser=commands.add_parser(
+        'import',
+        help=_tr('import a Librer record, converting older supported versions'),
+        description=_tr('Copy a Librer record into a destination path and append an import event to its history.'),
+        usage='%(prog)s SOURCE_RECORD --output DEST_RECORD [COMM_DIR]',
+        formatter_class=RawTextHelpFormatter,
+        epilog=f'{_tr("Example:")}\n  record import /incoming/photos.librer --output /records/photos.librer',
+    )
+    import_parser.add_argument('file',metavar='SOURCE_RECORD',help=_tr('source Librer record'))
+    import_parser.add_argument('comm_dir',metavar='COMM_DIR',nargs='?',default='',help=_tr('optional internal communication directory'))
+    import_parser.add_argument('--output',required=True,metavar='DEST_RECORD',help=_tr('destination record path; must not already exist'))
+
+    foreign_commands=(
+        (
+            'import-vvv',
+            'import a VVV pipe-delimited CSV catalog',
+            'Import every volume found in a VVV CSV file as a separate record.',
+            'CSV_PATH',
+            'VVV CSV catalog to import',
+            'record import-vvv /incoming/catalog.csv --output-dir /records --compression 9',
+            False,
+        ),
+        (
+            'import-cathy',
+            'import a Cathy CAF catalog',
+            'Import one Cathy CAF catalog into a Librer record.',
+            'CAF_PATH',
+            'Cathy CAF catalog to import',
+            'record import-cathy /incoming/archive.caf --output-dir /records --compression 12 --label Archive',
+            True,
+        ),
+        (
+            'import-wii',
+            'import a Where Is It? XML report',
+            'Import one Where Is It? XML report into a Librer record.',
+            'XML_PATH',
+            'Where Is It? XML report to import',
+            'record import-wii /incoming/report.xml --output-dir /records --compression 12 --label Archive',
+            True,
+        ),
+    )
+    for name,help_text,description,file_metavar,file_help,example,supports_label in foreign_commands:
+        command_parser=commands.add_parser(
+            name,
+            help=_tr(help_text),
+            description=_tr(description),
+            usage=(
+                f'%(prog)s {file_metavar} [--output-dir DIR] [--compression LEVEL]'
+                + (' [--label LABEL]' if supports_label else '')
+            ),
             formatter_class=RawTextHelpFormatter,
-            prog = 'record.exe' if (os_name=='nt') else 'record',
-            description = f"librer record version {ver}\nCopyright (c) 2023-2025 Piotr Jochymek\n\nhttps://github.com/PJDude/librer",
-            )
+            epilog=f'{_tr("Example:")}\n  {example}',
+        )
+        command_parser.add_argument('file',metavar=file_metavar,help=_tr(file_help))
+        command_parser.set_defaults(comm_dir='')
+        command_parser.add_argument('--output-dir',metavar='DIR',default='.',help=_tr('destination directory (default: current directory)'))
+        if supports_label:
+            command_parser.add_argument('--label',metavar='LABEL',help=_tr('override the generated record label'))
+        command_parser.add_argument('--compression',metavar='LEVEL',type=int,default=9,help=_tr('compression level from 0 to 22 (default: 9)'))
 
-    parser.add_argument('command',type=str,help='command to execute',choices=('create','search'))
-
-    parser.add_argument('file',type=str,help='record dat file')
-
-    parser.add_argument('comm_dir',type=str,help='internal communication dir')
+    parser.epilog='\n\n'.join(
+        '\n'.join(
+            line if line.startswith('usage:') or not line.strip()
+            else text_indent(line,'  ')
+            for line in command_parser.format_help().rstrip().splitlines()
+        )
+        for command_parser in commands.choices.values()
+    )
 
     return parser.parse_args()
 
@@ -173,7 +306,7 @@ def caretaker(signal_file):
         if now_grater_than_next_time_print:
             flush_last_data_not_printed(True)
 
-        if now>next_signal_file_check:
+        if signal_file and now>next_signal_file_check:
             next_signal_file_check=now+signal_file_check_period
             if path_exists_loc(signal_file):
                 try:
@@ -198,6 +331,329 @@ def proper_exit(code):
     caretaker_thread.join()
     sys.exit(code)
 
+def to_json_compatible(value):
+    if isinstance(value,dict):
+        return {
+            str(key):to_json_compatible(item)
+            for key,item in value.items()
+        }
+    if isinstance(value,(tuple,list)):
+        return [to_json_compatible(item) for item in value]
+    if isinstance(value,bytes):
+        try:
+            return value.decode('utf-8')
+        except UnicodeDecodeError:
+            return {'encoding':'base64','data':b64encode(value).decode('ascii')}
+    if value is None or isinstance(value,(str,int,float,bool)):
+        return value
+    raise TypeError(f'unsupported value for human-readable JSON: {type(value).__name__}')
+
+def export_human_readable_record(record_path,output_path):
+    record=LibrerRecord()
+    if load_error:=record.load(record_path,allow_legacy=True):
+        raise ValueError(load_error)
+    if not record.load_header_info():
+        raise ValueError('cannot read record header information')
+    if not record.decompress_filestructure():
+        raise ValueError('cannot decompress record filesystem')
+
+    custom_data=[]
+    if record.header.items_cd:
+        with ZipFile(record.file_path,'r') as zip_file:
+            component_name=record_component_name(zip_file,'cd')
+            if not component_name:
+                raise ValueError('custom data component is missing')
+            custom_data,_stats=record._decode_component(zip_file,component_name)
+
+    files=[]
+    for index,(name,code,size,mtime,parent) in enumerate(zip(
+        record.fs_names,
+        record.fs_codes,
+        record.fs_sizes,
+        record.fs_times,
+        record.fs_parents,
+    )):
+        (
+            is_dir,is_file,is_symlink,is_bind,has_cd,has_files,
+            cd_ok,cd_aborted,cd_empty,aux,
+        )=LUT_decode[code]
+        item_type='directory' if is_dir else 'file' if is_file else 'other'
+        item={
+            'index':index,
+            'name':name,
+            'path':list(record.index_to_path_tuple(index)),
+            'type':item_type,
+            'size':size,
+            'mtime':mtime,
+            'mtime_local':(
+                strftime('%Y-%m-%d %H:%M:%S',localtime_catched(mtime))
+                if mtime else None
+            ),
+            'parent_index':parent,
+            'flags':{
+                'symlink':is_symlink,
+                'binding':is_bind,
+                'has_custom_data':has_cd,
+                'has_children':has_files,
+                'custom_data_ok':cd_ok,
+                'custom_data_aborted':cd_aborted,
+                'custom_data_empty':cd_empty,
+                'auxiliary':aux,
+            },
+        }
+        if index in record.cd_indexes:
+            item['custom_data_index']=record.cd_indexes[index]
+        files.append(item)
+
+    header=to_json_compatible(record.header.__dict__)
+    if record.header.creation_time:
+        header['creation_time_local']=strftime(
+            '%Y-%m-%d %H:%M:%S',
+            localtime_catched(record.header.creation_time),
+        )
+
+    document={
+        'format':'librer-human-readable-v1',
+        'source':abspath(record_path),
+        'header':header,
+        'filesystem':files,
+        'custom_data':to_json_compatible(custom_data),
+    }
+
+    output_directory=dirname(abspath(output_path)) or '.'
+    temporary_path=None
+    try:
+        with NamedTemporaryFile(
+            mode='w',
+            encoding='utf-8',
+            newline='\n',
+            dir=output_directory,
+            prefix='.librer-human-readable.',
+            suffix='.tmp',
+            delete=False,
+        ) as output_file:
+            temporary_path=output_file.name
+            output_file.write(json_dumps(
+                document,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+                allow_nan=False,
+            ))
+            output_file.write('\n')
+        os_replace(temporary_path,output_path)
+    except Exception:
+        if temporary_path and path_exists(temporary_path):
+            remove(temporary_path)
+        raise
+
+def import_librer_record(record_path,output_path):
+    if not path_exists(record_path):
+        raise FileNotFoundError(record_path)
+    if path_exists(output_path):
+        raise FileExistsError(f'import destination already exists: {output_path}')
+
+    output_created=False
+    try:
+        with ZipFile(record_path,'r') as source_zip:
+            header_data,header_info,header_component=read_record_header_parts(source_zip)
+            header=Header()
+            if isinstance(header_data,dict):
+                header.__dict__.update(header_data)
+            else:
+                header=header_data
+
+            if header.data_format_version not in (
+                *DATA_FORMAT_VERSION_CURRENT_LAYOUT,
+                DATA_FORMAT_VERSION_OLD,
+            ):
+                raise ValueError(
+                    f'unsupported record format: {header.data_format_version}'
+                )
+
+            current_format=(
+                header_component!='header'
+                and header.data_format_version==DATA_FORMAT_VERSION
+            )
+            imported_from=abspath(record_path)
+            if current_format:
+                header.__dict__.update(header_info)
+                imported_header=deepcopy(header)
+                imported_header.history_stack.append((
+                    IMPORT_CODE,
+                    next_history_timestamp(imported_header.history_stack),
+                    imported_from,
+                ))
+                with ZipFile(output_path,'w') as destination_zip:
+                    output_created=True
+                    copy_current_record_components(
+                        source_zip,
+                        destination_zip,
+                        imported_header,
+                        progress_callback=lambda stage: print_func(
+                            ('progress',stage),
+                            True,
+                        ),
+                    )
+                    write_record_headers(destination_zip,imported_header)
+            else:
+                record=LibrerRecord()
+                if load_error:=record.load(record_path,allow_legacy=True):
+                    raise ValueError(load_error)
+                if not record.load_header_info():
+                    raise ValueError('cannot read record header information')
+                if not record.decompress_filestructure():
+                    raise ValueError('cannot decompress record filesystem')
+                if record.header.items_cd and not record.decompress_customdata():
+                    raise ValueError('cannot decompress record custom data')
+
+                record.header.data_format_version=DATA_FORMAT_VERSION
+                record.header.history_stack.append((
+                    IMPORT_CODE,
+                    next_history_timestamp(record.header.history_stack),
+                    imported_from,
+                ))
+                print_func(('progress','Compressing converted record'),True)
+                output_created=True
+                record.save(
+                    print_func,
+                    file_path=output_path,
+                    progress_callback=lambda stage: print_func(
+                        ('progress',stage),
+                        True,
+                    ),
+                )
+                output_created=True
+    except Exception:
+        if output_created and path_exists(output_path):
+            remove(output_path)
+        raise
+
+class RecordImportCore(LibrerCore):
+    def _cache_record_header(self,record,persist=True):
+        return False
+
+def import_foreign_records(command,source_path,output_dir,label,compression_level):
+    if not isdir(output_dir):
+        raise NotADirectoryError(output_dir)
+    if not path_exists(source_path):
+        raise FileNotFoundError(source_path)
+    if not 0<=compression_level<=ZSTD_MAX_COMPRESSION_LEVEL:
+        raise ValueError(f'compression must be between 0 and {ZSTD_MAX_COMPRESSION_LEVEL}')
+
+    core=RecordImportCore(output_dir,[],logging.getLogger('record-import'))
+    imported_records=[]
+
+    def on_imported(record):
+        imported_records.append(record)
+        print_func(('import','record',abspath(record.file_path)),True)
+
+    def on_progress(stage):
+        print_func(('progress',stage),True)
+
+    if command=='import-vvv':
+        volumes=core.parse_vvv_file(source_path)
+        if not volumes:
+            raise ValueError('VVV file contains no importable volumes')
+        source_label=label or splitext(basename(source_path))[0]
+        info=f'Imported from VVV CSV: {abspath(source_path)}'
+        for postfix,volume_name in enumerate(sorted(volumes)):
+            result=core.import_records_vvv(
+                compression_level,
+                postfix,
+                source_path,
+                source_label,
+                volume_name,
+                volumes[volume_name],
+                info,
+                on_imported,
+                progress_callback=on_progress,
+            )
+            if result:
+                raise ValueError(result)
+
+    elif command=='import-cathy':
+        (
+            version,created,device,volume,alias,serial_number,comment,
+            free_size,archive,cathy_entries,
+        )=core.parse_cathy_file(source_path)
+        filenames={
+            name
+            for entries in cathy_entries.values()
+            for _date,_size,name in entries
+        }
+        if not filenames:
+            raise ValueError('Cathy file contains no importable entries')
+        record_label=label or splitext(basename(source_path))[0]
+        created_text=strftime('%Y/%m/%d %H:%M:%S',localtime_catched(created))
+        info=(
+            f'Imported from "Cathy" database: {abspath(source_path)}\n'
+            f'----------------+------------------------------------------------------------------------------------------------\n'
+            f'  version       : {version}\n'
+            f'  creation time : {created_text}\n'
+            f'  device        : {device}\n'
+            f'  volume        : {volume}\n'
+            f'  alias         : {alias}\n'
+            f'  serial number : {serial_number}\n'
+            f'  comment       : {comment}\n'
+            f'  free size     : {free_size}\n'
+            f'  archive       : {archive}\n'
+            f'----------------+------------------------------------------------------------------------------------------------'
+        )
+        result=core.import_records_caf_do(
+            compression_level,
+            '000',
+            record_label,
+            cathy_entries,
+            on_imported,
+            filenames,
+            info,
+            progress_callback=on_progress,
+        )
+        if result:
+            raise ValueError(result)
+
+    elif command=='import-wii':
+        parsed=core.get_wii_files_dict([source_path])
+        if not isinstance(parsed,tuple) or len(parsed)!=8:
+            error=parsed[1] if isinstance(parsed,(tuple,list)) and len(parsed)>1 else parsed
+            raise ValueError(f'Where Is It? parse failed: {error}')
+        (
+            filenames,_filenames_per_disk,paths,_paths_per_disk,
+            paths_dict,_paths_dict_per_disk,custom_data,_custom_data_per_disk,
+        )=parsed
+        if not paths:
+            raise ValueError('Where Is It? file contains no importable entries')
+        file_count=0
+        folder_count=0
+        for size,is_dir,is_file,_symlink,_binding,_has_files,_mtime,_cd in paths.values():
+            if is_dir:
+                folder_count+=1
+            elif is_file:
+                file_count+=1
+        record_label=label or f'WII-imported-{splitext(basename(source_path))[0]}'
+        result=core.import_records_wii_do(
+            compression_level,
+            0,
+            record_label,
+            file_count,
+            folder_count,
+            filenames,
+            paths,
+            paths_dict,
+            custom_data,
+            on_imported,
+            progress_callback=on_progress,
+        )
+        if result:
+            raise ValueError(result)
+    else:
+        raise ValueError(f'unsupported foreign import command: {command}')
+
+    if not imported_records:
+        raise RuntimeError('import completed without creating a record')
+    return [record.file_path for record in imported_records]
+
 if __name__ == "__main__":
     VER_TIMESTAMP = get_ver_timestamp()
 
@@ -206,12 +662,52 @@ if __name__ == "__main__":
 
     gc_disable()
 
-    caretaker_thread = Thread(target=lambda : caretaker(sep.join([comm_dir,SIGNAL_FILE])),daemon=False)
+    signal_file=path_join(comm_dir,SIGNAL_FILE) if comm_dir else None
+    caretaker_thread = Thread(target=lambda : caretaker(signal_file),daemon=False)
     caretaker_thread.start()
 
     print_info(args)
 
-    if args.command == 'search':
+    if args.command == 'decode':
+        output_path=args.output or f'{args.file}.json'
+        if abspath(args.file)==abspath(output_path):
+            print_info('output path must be different from input record')
+            proper_exit(2)
+        try:
+            print_func(('stage',0),True)
+            export_human_readable_record(args.file,output_path)
+        except Exception as error:
+            print_info(f'decode conversion error:{error}')
+            proper_exit(2)
+        print_func(('decode','finished',abspath(output_path)),True)
+
+    elif args.command == 'import':
+        try:
+            if abspath(args.file)==abspath(args.output):
+                raise ValueError('output path must be different from input record')
+            print_func(('stage',0),True)
+            import_librer_record(args.file,args.output)
+        except Exception as error:
+            print_info(f'import error:{error}')
+            proper_exit(2)
+        print_func(('import','finished',abspath(args.output)),True)
+
+    elif args.command in ('import-vvv','import-cathy','import-wii'):
+        try:
+            print_func(('stage',0),True)
+            imported_paths=import_foreign_records(
+                args.command,
+                args.file,
+                abspath(args.output_dir),
+                getattr(args,'label',None),
+                args.compression,
+            )
+        except Exception as error:
+            print_info(f'{args.command} error:{error}')
+            proper_exit(2)
+        print_func(('import','finished',[abspath(path) for path in imported_paths]),True)
+
+    elif args.command == 'search':
         #####################################################################
         record = LibrerRecord()
         load_result=record.load(args.file)

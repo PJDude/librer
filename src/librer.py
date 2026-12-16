@@ -1119,7 +1119,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
         self.tree.focus_set()
 
-        self.status_info.configure(image='',text = STR('Ready'))
+        self.status(STR('Ready'))
 
         tree_bind = tree.bind
         self_main_unbind_class = self.main_unbind_class = self.main.unbind_class
@@ -1217,6 +1217,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
         self.tree_configure()
 
+        self.main.after_idle(self.get_scan_dialog)
         self_main.mainloop()
 
     path_is_dropped=False

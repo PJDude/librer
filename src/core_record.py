@@ -1544,8 +1544,8 @@ class LibrerRecord:
 
             info_list_append(info_row('Record Label',self_header.label))
             info_list_med_append(f'record label    : {self_header.label}')
-
-            info_list_append('')
+            info_list_append(info_row('Scanned path',self_header.scan_path))
+            info_list_med_append(f'scanned path    : {self_header.scan_path}')
             info_list_append(info_row('Creation host',f'{self_header.creation_host} ({self_header.creation_os})'))
             info_list_append(info_row('Creation time',local_time))
 
@@ -1563,10 +1563,8 @@ class LibrerRecord:
             info_list_append(info_row('Record file',file_name))
             info_list_append(info_row('File size',bytes_to_str(file_size)))
             info_list_append(info_row('Compression level',self_header.compression_level))
-            info_list_append(info_row('CDE threads',threads_str))
-            info_list_append('')
-            info_list_append(info_row('Scanned path',self_header.scan_path))
-            info_list_med_append(f'scanned path    : {self_header.scan_path}')
+            if self_header.items_cd:
+                info_list_append(info_row('CDE threads',threads_str))
             info_list_append(info_row('Scanned space',bytes_to_str(self_header.sum_size)))
             info_list_med_append(f'scanned space   : {bytes_to_str(self_header.sum_size)}')
             info_list_append(info_row('Scanned files',fnumber(self_header.quant_files)))
@@ -1583,7 +1581,8 @@ class LibrerRecord:
 
             if include_occupancy:
                 info_list_append(info_row('Scan time',f'{round(self_header.scanning_time,2)}s'))
-                info_list_append(info_row('CDE time',f'{round(self_header.cde_stats_time_all,2)}s'))
+                if self_header.items_cd:
+                    info_list_append(info_row('CDE time',f'{round(self_header.cde_stats_time_all,2)}s'))
 
             record_storage_stats=self._get_record_storage_stats() if include_occupancy else None
             customdata_extracted_size=(
@@ -1661,6 +1660,8 @@ class LibrerRecord:
 
                     if self_header.data_format_version in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
                         for component_name in ('names','sizes','mtimes','parents','codes','cd_indexes'):
+                            if component_name=='cd_indexes' and not self.cd_indexes:
+                                continue
                             component_data=record_storage_stats.get(component_name,(0,0,0))
                             component_time=self_header.compression_time.get(component_name,0)
 
