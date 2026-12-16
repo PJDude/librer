@@ -2218,7 +2218,8 @@ class GuiDialogsMixin:
 
             star_request1 = 'If you find my projects useful'
             star_request2 = 'I would be grateful if you could leave a star'
-            text= f'\n\nLibrer {VER_TIMESTAMP}\n\nAuthor: Piotr Jochymek\nPJ.soft.dev.x@gmail.com\n\n{star_request1}\n{star_request2}\n{HOMEPAGE}\n\n'
+            homepage_label = HOMEPAGE.removeprefix('https://')
+            text= f'\n\nLibrer {VER_TIMESTAMP}\n\nPiotr Jochymek\nemail\n\n{star_request1}\n{star_request2}\n{homepage_label}\n\n'
             lab2_text=  distro_info + '\n\nData dir\nLogs dir\n\nCurrent log file\n'
             about_text = text + lab2_text
 
@@ -2250,9 +2251,9 @@ class GuiDialogsMixin:
             self.about_star_tags = (star_request1, star_request2)
 
             links = (
-                ('author','Author: Piotr Jochymek','https://github.com/PJDude'),
-                ('email','PJ.soft.dev.x@gmail.com','mailto:PJ.soft.dev.x@gmail.com'),
-                ('homepage',HOMEPAGE,HOMEPAGE),
+                ('author','Piotr Jochymek','https://github.com/PJDude'),
+                ('email','email','mailto:PJ.soft.dev.x@gmail.com'),
+                ('homepage',homepage_label,HOMEPAGE),
                 ('data_dir','Data dir',DATA_DIR),
                 ('logs_dir','Logs dir',LOG_DIR),
                 ('current_log','Current log file',log),
