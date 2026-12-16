@@ -96,6 +96,7 @@ class LibrerRecord:
         self._header_info_loaded = False
         self._header_history_loaded = False
         self._header_info_data = None
+        self._record_header_parts = None
         self._loaded_header_from_cache = False
         self._customdata_extracted_size = None
 
@@ -104,29 +105,46 @@ class LibrerRecord:
                 cached_header=header_cache['header']
                 cached_version=header_cache['version']
                 cached_mtime_ns=header_cache['mtime_ns']
+                cached_header_data=dict(cached_header) if isinstance(cached_header,dict) else None
+                cached_record_size=header_cache['record_size']
+                cached_cd_size=header_cache['cd_size']
+                cached_cd_refs=header_cache['cd_refs']
+                record_stat=stat(file_path)
                 if (
                     not isinstance(cached_header,dict)
-                    or set(cached_header)!=set(header_basic_fields)
+                    or 'header' in cached_header
+                    or not isinstance(cached_header_data,dict)
                     or not isinstance(cached_version,str)
                     or type(cached_mtime_ns) is not int
-                    or stat(file_path).st_mtime_ns!=cached_mtime_ns
+                    or type(cached_record_size) is not int
+                    or cached_record_size!=record_stat.st_size
+                    or type(cached_cd_size) is not int
+                    or cached_cd_size < -1
+                    or type(cached_cd_refs) is not int
+                    or cached_cd_refs < -1
+                    or record_stat.st_mtime_ns!=cached_mtime_ns
                 ):
                     raise ValueError('invalid cached record header')
 
                 self.header=Header()
-                self.header.__dict__.update(cached_header)
+                self.header.__dict__.update(cached_header_data)
                 self.header.data_format_version=cached_version
                 self._header_info_loaded=False
                 self._header_history_loaded=False
+                self._header_info_data=None
+                self._record_header_parts=(dict(cached_header_data),{})
                 for field_name in obsolete_header_fields:
                     self.header.__dict__.pop(field_name,None)
                 for field_name in occupancy_header_fields:
                     self.header.__dict__.pop(field_name,None)
+                self.header.record_size=cached_record_size
+                self.header.cd_size=cached_cd_size
+                self.header.cd_refs=cached_cd_refs
                 normalize_header_component_names(self.header)
 
                 if self.header.data_format_version not in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
                     raise ValueError('cached record format is unsupported')
-                if self.header.data_format_version!=DATA_FORMAT_VERSION and not allow_legacy:
+                if self.header.data_format_version not in DATA_FORMAT_VERSION_DIRECT_READ and not allow_legacy:
                     raise ValueError('cached record requires legacy import')
 
                 self.prepare_info()
@@ -140,18 +158,37 @@ class LibrerRecord:
         try:
             with ZipFile(file_path, "r") as zip_file:
                 header_dict,header_info,header_component=read_record_header_parts(zip_file)
+                raw_header_data=(
+                    dict(header_dict)
+                    if isinstance(header_dict,dict)
+                    else dict(getattr(header_dict,'__dict__',{}))
+                )
+                raw_header_data.pop('data_format_version',None)
+                raw_header_info=dict(header_info) if isinstance(header_info,dict) else {}
+                self._record_header_parts=(raw_header_data,raw_header_info)
                 self.header = Header()
                 if isinstance(header_dict,dict):
                     self.header.__dict__.update(header_dict)
                 else:
                     self.header=header_dict
+                stored_header_data=(
+                    header_dict
+                    if isinstance(header_dict,dict)
+                    else getattr(header_dict,'__dict__',{})
+                )
                 for field_name in obsolete_header_fields:
                     self.header.__dict__.pop(field_name,None)
                 for field_name in occupancy_header_fields:
                     self.header.__dict__.pop(field_name,None)
+                for field_name in ('cde_stats_size','cde_stats_refs'):
+                    if field_name not in stored_header_data:
+                        values=header_info.get(field_name) if isinstance(header_info,dict) else None
+                        if isinstance(values,dict):
+                            setattr(self.header,field_name,values)
+                self.header.record_size=stat(file_path).st_size
                 normalize_header_component_names(self.header)
 
-                if self.header.data_format_version in DATA_FORMAT_VERSION_CURRENT_LAYOUT and self.header.data_format_version!=DATA_FORMAT_VERSION and not allow_legacy:
+                if self.header.data_format_version in DATA_FORMAT_VERSION_CURRENT_LAYOUT and self.header.data_format_version not in DATA_FORMAT_VERSION_DIRECT_READ and not allow_legacy:
                     return f'record format {self.header.data_format_version} must be imported before loading from repository: {file_path}'
                 if self.header.data_format_version not in DATA_FORMAT_VERSION_CURRENT_LAYOUT:
                     if not allow_legacy:
@@ -183,7 +220,12 @@ class LibrerRecord:
             header_info=self._header_info_data
             if header_info is None:
                 with ZipFile(self.file_path,"r") as zip_file:
-                    header_info,_component_name=read_record_header_info(zip_file)
+                    header_data,header_info,_component_name=read_record_header_parts(zip_file)
+                if isinstance(header_data,dict):
+                    self.header.__dict__.update(header_data)
+                elif hasattr(header_data,'__dict__'):
+                    self.header.__dict__.update(header_data.__dict__)
+                normalize_header_component_names(self.header)
             if self._header_info_loaded:
                 if 'history_stack' in header_info:
                     self.header.history_stack=header_info['history_stack']
@@ -571,7 +613,7 @@ class LibrerRecord:
         scan_rec(self.header.scan_path,0)
 
         self_header = self.header
-        self_header.sum_size = sum_size
+        self_header.scanned_size = sum_size
         self_header.quant_files = quant_files
         self_header.quant_folders = quant_folders
 
@@ -1565,8 +1607,8 @@ class LibrerRecord:
             info_list_append(info_row('Compression level',self_header.compression_level))
             if self_header.items_cd:
                 info_list_append(info_row('CDE threads',threads_str))
-            info_list_append(info_row('Scanned space',bytes_to_str(self_header.sum_size)))
-            info_list_med_append(f'scanned space   : {bytes_to_str(self_header.sum_size)}')
+            info_list_append(info_row('Scanned data size',bytes_to_str(self_header.scanned_size)))
+            info_list_med_append(f'scanned data size: {bytes_to_str(self_header.scanned_size)}')
             info_list_append(info_row('Scanned files',fnumber(self_header.quant_files)))
             info_list_med_append(f'scanned files   : {fnumber(self_header.quant_files)}')
             info_list_append(info_row('Scanned folders',fnumber(self_header.quant_folders)))
@@ -2020,6 +2062,21 @@ class LibrerRecord:
             asizeof(item[2] if isinstance(item,(tuple,list)) and len(item)>2 else item)
             for item in customdata
         )
+
+    def _measure_customdata_entries_size(self):
+        if not self.header.items_cd:
+            return 0
+        try:
+            if self.decompressed_customdata:
+                customdata=self.customdata
+            else:
+                with ZipFile(self.file_path,"r") as zip_file:
+                    cd_component=record_component_name(zip_file,'cd')
+                    customdata,_stats=self._decode_component(zip_file,cd_component)
+            return sum(asizeof(item) for item in customdata)
+        except Exception as exc:
+            print(f'file:{self.file_path}, ERROR measuring Custom Data entry sizes:{exc}')
+            return None
 
     def _get_customdata_extracted_size(self):
         if self._customdata_extracted_size is not None:

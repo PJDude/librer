@@ -174,6 +174,11 @@ CFG_KEY_check_duplicate_path = 'check_duplicate_path'
 CFG_KEY_column_time = 'column_time'
 CFG_KEY_column_size = 'column_size'
 CFG_KEY_column_free = 'column_free'
+CFG_KEY_column_record_size = 'column_record_size'
+CFG_KEY_column_scan_path = 'column_scan_path'
+CFG_KEY_column_cd_size = 'column_cd_size'
+CFG_KEY_column_cd_refs = 'column_cd_refs'
+CFG_KEY_column_fs_items = 'column_fs_items'
 CFG_KEY_select_found = 'select_found'
 CFG_KEY_after_action = 'after_search'
 CFG_KEY_expand_search_results = 'expand_search_results'
@@ -227,6 +232,11 @@ cfg_defaults={
     CFG_KEY_column_time:True,
     CFG_KEY_column_size:True,
     CFG_KEY_column_free:True,
+    CFG_KEY_column_record_size:True,
+    CFG_KEY_column_scan_path:True,
+    CFG_KEY_column_cd_size:True,
+    CFG_KEY_column_cd_refs:True,
+    CFG_KEY_column_fs_items:True,
     CFG_KEY_select_found:False,
     CFG_KEY_after_action:1,
     CFG_KEY_expand_search_results:False
@@ -761,14 +771,43 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_org_label = self.org_label = {}
 
         self_org_label['#0']=STR('Name')
-        self_org_label['size_h']=STR('Size')
+        self_org_label['size_h']=STR('Scanned size')
         self_org_label['ctime_h']=STR('Time')
         self_org_label['free_h']=STR('Free')
+        self_org_label['record_size_h']=STR('Rec size')
+        self_org_label['scan_path']=STR('Scan path')
+        self_org_label['cd_size_h']=STR('CD size')
+        self_org_label['cd_refs_h']=STR('CD refs')
+        self_org_label['fs_items_h']=STR('FS items')
+        self.tree_column_tooltips={
+            '#0':'Sort by record name.',
+            'size_h':'Sort by total size of files found during scanning.',
+            'ctime_h':'Sort by record creation time.',
+            'free_h':'Sort by free space recorded during scanning.',
+            'record_size_h':'Sort by the size of the record file.',
+            'scan_path':'Sort by the path scanned for this record.',
+            'cd_size_h':'Sort by the size of extracted Custom Data.',
+            'cd_refs_h':'Sort by the number of Custom Data references.',
+            'fs_items_h':'Sort by the number of file system items.',
+        }
 
-        tree["columns"]=('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
+        tree["columns"]=(
+            'data','record','opened','path','size','size_h','ctime','ctime_h',
+            'free','free_h','kind','record_size','record_size_h','scan_path',
+            'cd_size','cd_size_h','cd_refs','cd_refs_h','fs_items','fs_items_h',
+        )
         tree["displaycolumns"]=tuple(
             column
-            for column,key in (('size_h',CFG_KEY_column_size),('ctime_h',CFG_KEY_column_time),('free_h',CFG_KEY_column_free))
+            for column,key in (
+                ('size_h',CFG_KEY_column_size),
+                ('ctime_h',CFG_KEY_column_time),
+                ('free_h',CFG_KEY_column_free),
+                ('record_size_h',CFG_KEY_column_record_size),
+                ('scan_path',CFG_KEY_column_scan_path),
+                ('cd_size_h',CFG_KEY_column_cd_size),
+                ('cd_refs_h',CFG_KEY_column_cd_refs),
+                ('fs_items_h',CFG_KEY_column_fs_items),
+            )
             if self.cfg.get(key)
         )
         self.real_display_columns=('#0',)+tuple(tree['displaycolumns'])
@@ -776,9 +815,14 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         tree_column = tree.column
 
         tree_column('#0', width=120, minwidth=100, stretch='yes')
-        tree_column('size_h', width=80, minwidth=80, stretch='no',anchor='e')
+        tree_column('size_h', width=110, minwidth=100, stretch='no',anchor='e')
         tree_column('ctime_h', width=150, minwidth=100, stretch='no',anchor='e')
         tree_column('free_h', width=100, minwidth=90, stretch='no',anchor='e')
+        tree_column('record_size_h', width=78, minwidth=70, stretch='no',anchor='e')
+        tree_column('scan_path', width=180, minwidth=110, stretch='no',anchor='w')
+        tree_column('cd_size_h', width=72, minwidth=60, stretch='no',anchor='e')
+        tree_column('cd_refs_h', width=60, minwidth=54, stretch='no',anchor='e')
+        tree_column('fs_items_h', width=68, minwidth=58, stretch='no',anchor='e')
 
         tree_heading = tree.heading
         #tree_heading('#0',text='Name \u25B2',anchor='w')
@@ -786,6 +830,11 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         tree_heading('size_h',anchor='n',text=self_org_label['size_h'])
         tree_heading('ctime_h',anchor='n',text=self_org_label['ctime_h'])
         tree_heading('free_h',anchor='n',text=self_org_label['free_h'])
+        tree_heading('record_size_h',anchor='n',text=self_org_label['record_size_h'])
+        tree_heading('scan_path',anchor='w',text=self_org_label['scan_path'])
+        tree_heading('cd_size_h',anchor='n',text=self_org_label['cd_size_h'])
+        tree_heading('cd_refs_h',anchor='n',text=self_org_label['cd_refs_h'])
+        tree_heading('fs_items_h',anchor='n',text=self_org_label['fs_items_h'])
 
         tree_yview = tree.yview
         self.tree_scrollbar = Scrollbar(self_main, orient='vertical', command=tree_yview,takefocus=False)
@@ -902,10 +951,18 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_REAL_SORT_COLUMN['size_h'] = 'size'
         self_REAL_SORT_COLUMN['ctime_h'] = 'ctime'
         self_REAL_SORT_COLUMN['free_h'] = 'free'
+        self_REAL_SORT_COLUMN['record_size_h'] = 'record_size'
+        self_REAL_SORT_COLUMN['scan_path'] = 'scan_path'
+        self_REAL_SORT_COLUMN['cd_size_h'] = 'cd_size'
+        self_REAL_SORT_COLUMN['cd_refs_h'] = 'cd_refs'
+        self_REAL_SORT_COLUMN['fs_items_h'] = 'fs_items'
 
         self_REAL_SORT_COLUMN_INDEX = self.REAL_SORT_COLUMN_INDEX = self.REAL_SORT_COLUMN_INDEX={}
 
-        for disply_column in ('#0','size_h','ctime_h','free_h'):
+        for disply_column in (
+            '#0','size_h','ctime_h','free_h','record_size_h','scan_path',
+            'cd_size_h','cd_refs_h','fs_items_h',
+        ):
             self_REAL_SORT_COLUMN_INDEX[disply_column] = tree["columns"].index(self_REAL_SORT_COLUMN[disply_column])
 
         self_REAL_SORT_COLUMN_IS_NUMERIC = self.REAL_SORT_COLUMN_IS_NUMERIC = self.REAL_SORT_COLUMN_IS_NUMERIC={}
@@ -914,6 +971,11 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_REAL_SORT_COLUMN_IS_NUMERIC['size_h'] = True
         self_REAL_SORT_COLUMN_IS_NUMERIC['ctime_h'] = True
         self_REAL_SORT_COLUMN_IS_NUMERIC['free_h'] = True
+        self_REAL_SORT_COLUMN_IS_NUMERIC['record_size_h'] = True
+        self_REAL_SORT_COLUMN_IS_NUMERIC['scan_path'] = False
+        self_REAL_SORT_COLUMN_IS_NUMERIC['cd_size_h'] = True
+        self_REAL_SORT_COLUMN_IS_NUMERIC['cd_refs_h'] = True
+        self_REAL_SORT_COLUMN_IS_NUMERIC['fs_items_h'] = True
 
         try:
             self.column_sort_last_params = self.cfg_get(CFG_SORTING)
@@ -1232,6 +1294,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
     text_info_dialog_created = False
     text_custom_data_dialog_created = False
+    custom_data_source_info_dialog_created = False
 
     simple_question_dialog_created = False
 

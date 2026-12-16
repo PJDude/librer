@@ -190,10 +190,46 @@ class GuiDialogsMixin:
 
             self.text_custom_data_dialog.cancel_button.configure(text=STR('Cancel'),compound='left')
             self.text_custom_data_dialog.copy_button.configure(text=STR('Copy'),compound='left')
+            self.text_custom_data_dialog.source_info_button=Button(
+                self.text_custom_data_dialog.area_buttons,
+                text=STR('Source details'),
+                width=14,
+                command=self.show_custom_data_source_info,
+            )
+            self.text_custom_data_dialog.source_info_button.pack(
+                side='right',
+                anchor='w',
+                padx=2,
+                pady=5,
+                fill='both',
+            )
+            self.text_custom_data_dialog.source_info_button.configure(state='disabled')
 
             self.text_custom_data_dialog_created = True
 
         return self.text_custom_data_dialog
+    @restore_status_line
+    @block
+    def get_custom_data_source_info_dialog(self):
+        if not self.custom_data_source_info_dialog_created:
+            self.custom_data_source_info_dialog=LabelDialog(
+                self.main,
+                self.main_icon_tuple,
+                self.bg_color,
+                min_width=420,
+                min_height=140,
+                modal=False,
+            )
+            self.custom_data_source_info_dialog.geometry_key='custom_data_source_info'
+            self.custom_data_source_info_dialog.label.configure(
+                justify='left',
+                anchor='w',
+                wraplength=460,
+            )
+            self.custom_data_source_info_dialog.cancel_button.configure(text=STR('Close'))
+            self.custom_data_source_info_dialog_created=True
+
+        return self.custom_data_source_info_dialog
     @restore_status_line
     @block
     def get_simple_question_dialog(self):
@@ -920,7 +956,11 @@ class GuiDialogsMixin:
             self.settings_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Settings'),pre_show=self.pre_show,post_close=self.post_close)
             self.settings_dialog.geometry_key='settings'
 
-            sfdma = self.settings_dialog.area_main
+            settings_scroll=SFrame(self.settings_dialog.area_main,bg=self.bg_color)
+            settings_scroll.grid(row=0,column=0,sticky='nsew')
+            self.settings_dialog.area_main.grid_columnconfigure(0,weight=1)
+            self.settings_dialog.area_main.grid_rowconfigure(0,weight=1)
+            sfdma=settings_scroll.frame()
 
             general_frame=LabelFrame(sfdma,text=STR('General options'),borderwidth=2,bg=self.bg_color)
             general_frame.grid(row=0,column=0,sticky='wens',padx=3,pady=3)
@@ -966,6 +1006,7 @@ class GuiDialogsMixin:
             general_options_frame=Frame(general_frame,bg=self.bg_color)
             general_options_frame.grid(row=1,column=0,sticky='ew')
             general_options_frame.grid_columnconfigure(0,weight=1)
+            general_options_frame.grid_columnconfigure(1,weight=1)
 
             self.show_tooltips_help_var = BooleanVar()
             self.tooltips_help_cb = Checkbutton(general_options_frame,text=' ' + STR('Show help tooltips'),variable=self.show_tooltips_help_var)
@@ -988,14 +1029,90 @@ class GuiDialogsMixin:
             self.widget_tooltip(self.column_time_cb,STR('Show or hide the modified-time column\nin the record list.'))
 
             self.column_size_var = BooleanVar()
-            self.column_size_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Size\' column'),variable=self.column_size_var,command=self.settings_columns_preview)
+            self.column_size_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Scanned size\' column'),variable=self.column_size_var,command=self.settings_columns_preview)
             self.column_size_cb.grid(row=4,column=0,sticky='news',padx=4,pady=4)
-            self.widget_tooltip(self.column_size_cb,STR('Show or hide the file-size column\nin the record list.'))
+            self.widget_tooltip(self.column_size_cb,STR('Show or hide the total size of files found during scanning.'))
 
             self.column_free_var = BooleanVar()
             self.column_free_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Free\' column'),variable=self.column_free_var,command=self.settings_columns_preview)
             self.column_free_cb.grid(row=5,column=0,sticky='news',padx=4,pady=4)
             self.widget_tooltip(self.column_free_cb,STR('Show or hide the free-space column\nin the record list.'))
+
+            self.column_record_size_var=BooleanVar()
+            self.column_record_size_cb=Checkbutton(
+                general_options_frame,
+                text=' ' + STR('Show \'Rec size\' column'),
+                variable=self.column_record_size_var,
+                command=self.settings_columns_preview,
+            )
+            self.column_record_size_cb.grid(row=0,column=1,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(
+                self.column_record_size_cb,
+                STR('Show or hide the record file size column.'),
+            )
+
+            self.column_scan_path_var=BooleanVar()
+            self.column_scan_path_cb=Checkbutton(
+                general_options_frame,
+                text=' ' + STR('Show \'Scan path\' column'),
+                variable=self.column_scan_path_var,
+                command=self.settings_columns_preview,
+            )
+            self.column_scan_path_cb.grid(row=1,column=1,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(
+                self.column_scan_path_cb,
+                STR('Show or hide the scanned path column.'),
+            )
+
+            self.column_cd_size_var=BooleanVar()
+            self.column_cd_size_cb=Checkbutton(
+                general_options_frame,
+                text=' ' + STR('Show \'CD size\' column'),
+                variable=self.column_cd_size_var,
+                command=self.settings_columns_preview,
+            )
+            self.column_cd_size_cb.grid(row=2,column=1,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(
+                self.column_cd_size_cb,
+                STR('Show or hide the extracted Custom Data size column.'),
+            )
+
+            self.column_cd_refs_var=BooleanVar()
+            self.column_cd_refs_cb=Checkbutton(
+                general_options_frame,
+                text=' ' + STR('Show \'CD refs\' column'),
+                variable=self.column_cd_refs_var,
+                command=self.settings_columns_preview,
+            )
+            self.column_cd_refs_cb.grid(row=3,column=1,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(
+                self.column_cd_refs_cb,
+                STR('Show or hide the Custom Data references column.'),
+            )
+
+            self.column_fs_items_var=BooleanVar()
+            self.column_fs_items_cb=Checkbutton(
+                general_options_frame,
+                text=' ' + STR('Show \'FS items\' column'),
+                variable=self.column_fs_items_var,
+                command=self.settings_columns_preview,
+            )
+            self.column_fs_items_cb.grid(row=4,column=1,sticky='news',padx=4,pady=4)
+            self.widget_tooltip(
+                self.column_fs_items_cb,
+                STR('Show or hide the file system item count column.'),
+            )
+
+            self.main_tree_column_options=(
+                ('size_h',CFG_KEY_column_size,self.column_size_var),
+                ('ctime_h',CFG_KEY_column_time,self.column_time_var),
+                ('free_h',CFG_KEY_column_free,self.column_free_var),
+                ('record_size_h',CFG_KEY_column_record_size,self.column_record_size_var),
+                ('scan_path',CFG_KEY_column_scan_path,self.column_scan_path_var),
+                ('cd_size_h',CFG_KEY_column_cd_size,self.column_cd_size_var),
+                ('cd_refs_h',CFG_KEY_column_cd_refs,self.column_cd_refs_var),
+                ('fs_items_h',CFG_KEY_column_fs_items,self.column_fs_items_var),
+            )
 
             self.max_subprocesses_var=IntVar()
             self.max_subprocesses_display_var=IntVar()
@@ -1077,11 +1194,7 @@ class GuiDialogsMixin:
             self.widget_tooltip(self.expand_search_results_cb,STR('Expand records containing matches in the results dialog.'))
 
             sfdma.grid_columnconfigure(0,weight=1)
-            sfdma.grid_rowconfigure(6,weight=1)
-
-            bfr=Frame(self.settings_dialog.area_main,bg=self.bg_color)
-
-            bfr.grid(row=5,column=0)
+            bfr=self.settings_dialog.area_buttons
 
             Button(bfr, text=STR('Set defaults'),width=16, command=self.settings_reset).pack(side='left', anchor='n',padx=5,pady=5)
             Button(bfr, text='OK', width=16, command=self.settings_ok ).pack(side='left', anchor='n',padx=5,pady=5,fill='both')
@@ -1099,6 +1212,11 @@ class GuiDialogsMixin:
                 (self.column_time_var,CFG_KEY_column_time),
                 (self.column_size_var,CFG_KEY_column_size),
                 (self.column_free_var,CFG_KEY_column_free),
+                (self.column_record_size_var,CFG_KEY_column_record_size),
+                (self.column_scan_path_var,CFG_KEY_column_scan_path),
+                (self.column_cd_size_var,CFG_KEY_column_cd_size),
+                (self.column_cd_refs_var,CFG_KEY_column_cd_refs),
+                (self.column_fs_items_var,CFG_KEY_column_fs_items),
                 (self.select_found_var,CFG_KEY_select_found),
                 (self.search_after_action_var,CFG_KEY_after_action),
                 (self.expand_search_results_var,CFG_KEY_expand_search_results),
@@ -1120,6 +1238,11 @@ class GuiDialogsMixin:
         self.column_time_var.set(self.cfg.get(CFG_KEY_column_time))
         self.column_size_var.set(self.cfg.get(CFG_KEY_column_size))
         self.column_free_var.set(self.cfg.get(CFG_KEY_column_free))
+        self.column_record_size_var.set(self.cfg.get(CFG_KEY_column_record_size))
+        self.column_scan_path_var.set(self.cfg.get(CFG_KEY_column_scan_path))
+        self.column_cd_size_var.set(self.cfg.get(CFG_KEY_column_cd_size))
+        self.column_cd_refs_var.set(self.cfg.get(CFG_KEY_column_cd_refs))
+        self.column_fs_items_var.set(self.cfg.get(CFG_KEY_column_fs_items))
         self.select_found_var.set(self.cfg.get(CFG_KEY_select_found))
         self.search_after_action_var.set(self.cfg.get(CFG_KEY_after_action))
         self.expand_search_results_var.set(self.cfg.get(CFG_KEY_expand_search_results))
@@ -1141,11 +1264,7 @@ class GuiDialogsMixin:
     def settings_columns_preview(self):
         displaycolumns=tuple(
             column
-            for column,variable in (
-                ('size_h',self.column_size_var),
-                ('ctime_h',self.column_time_var),
-                ('free_h',self.column_free_var),
-            )
+            for column,_key,variable in self.main_tree_column_options
             if variable.get()
         )
         if tuple(self.tree['displaycolumns'])!=displaycolumns:
@@ -1160,6 +1279,12 @@ class GuiDialogsMixin:
         self.settings_language_preview()
         self.settings_theme_preview()
         self.settings_columns_preview()
+    def refresh_dialog_layouts(self):
+        seen=set()
+        for dialog in self.__dict__.values():
+            if isinstance(dialog,GenericDialog) and id(dialog) not in seen:
+                seen.add(id(dialog))
+                dialog.refresh_layout()
     def translate_existing_ui(self,old_language,new_language):
         translations={}
         ambiguous=set()
@@ -1254,14 +1379,35 @@ class GuiDialogsMixin:
             if isinstance(widget,Treeview):
                 try:
                     columns=('#0',)+tuple(widget['columns'])
+                    tree_heading_keys={
+                        '#0':'Name',
+                        'size_h':'Scanned size',
+                        'ctime_h':'Time',
+                        'free_h':'Free',
+                        'record_size_h':'Rec size',
+                        'scan_path':'Scan path',
+                        'cd_size_h':'CD size',
+                        'cd_refs_h':'CD refs',
+                        'fs_items_h':'FS items',
+                    }
                     for column in columns:
                         heading_text=widget.heading(column,'text')
-                        new_heading_text=translate_text(heading_text)
+                        if widget is self.tree and column in tree_heading_keys:
+                            sort_indicator=''
+                            for indicator in (' \u25BC',' \u25B2'):
+                                if heading_text.endswith(indicator):
+                                    sort_indicator=indicator
+                                    break
+                            new_heading_text=langs.STR(
+                                tree_heading_keys[column],
+                                new_language,
+                            )
+                            self.org_label[column]=new_heading_text
+                            new_heading_text+=sort_indicator
+                        else:
+                            new_heading_text=translate_text(heading_text)
                         if new_heading_text!=heading_text:
                             widget.heading(column,text=new_heading_text)
-                    if widget is self.tree:
-                        for column,heading_text in tuple(self.org_label.items()):
-                            self.org_label[column]=translate_text(heading_text)
                 except Exception:
                     pass
 
@@ -1305,6 +1451,7 @@ class GuiDialogsMixin:
         self.type_info_or_help=translated_tooltip_types
         if hasattr(self,'find_toolbar_tooltip_default'):
             self.find_toolbar_tooltip_default=translate_text(self.find_toolbar_tooltip_default)
+        self.refresh_dialog_layouts()
     def settings_language_preview(self,event=None):
         selected_language=self.lang_var.get()
         if selected_language not in langs.lang_dict:
@@ -1339,12 +1486,16 @@ class GuiDialogsMixin:
         original_columns=getattr(
             self,
             'settings_column_visibility_original',
-            (self.cfg.get(CFG_KEY_column_time),self.cfg.get(CFG_KEY_column_size),self.cfg.get(CFG_KEY_column_free)),
+            tuple(
+                self.cfg.get(key)
+                for _column,key,_variable in self.main_tree_column_options
+            ),
         )
-        self.column_time_var.set(original_columns[0])
-        self.column_size_var.set(original_columns[1])
-        original_free_column=original_columns[2] if len(original_columns)>2 else self.cfg.get(CFG_KEY_column_free)
-        self.column_free_var.set(original_free_column)
+        for original_value,(_column,_key,variable) in zip(
+            original_columns,
+            self.main_tree_column_options,
+        ):
+            variable.set(original_value)
         self.settings_columns_preview()
         self.settings_dialog.hide(True)
     def update_main_column_width(self):
@@ -1352,11 +1503,10 @@ class GuiDialogsMixin:
 
         width = tree.winfo_width()
 
-        for col in ('ctime_h','size_h','free_h'):
-            if col in tree['displaycolumns']:
-                width-=tree.column(col)['width']
+        for col in tree['displaycolumns']:
+            width-=tree.column(col)['width']
 
-        tree.column('#0', width=width)
+        tree.column('#0', width=max(tree.column('#0')['minwidth'],width))
     @staticmethod
     def theme_variant_name(style,theme_name):
         variant_name=f'librer_{theme_name}'
@@ -1530,6 +1680,7 @@ class GuiDialogsMixin:
         self.tree.tag_configure(self.RECORD,foreground=self.col_record)
         self.tree.tag_configure(self.FOUND,foreground=self.col_found)
         self.current_theme_label=theme_label
+        self.refresh_dialog_layouts()
     def settings_ok(self):
         selected_language=self.lang_var.get()
         if selected_language in langs.lang_dict and selected_language!=langs.lang_id:
@@ -1567,14 +1718,9 @@ class GuiDialogsMixin:
         if self.cfg.get(CFG_KEY_check_duplicate_path)!=self.check_duplicate_path_var.get():
             self.cfg.set(CFG_KEY_check_duplicate_path,self.check_duplicate_path_var.get())
 
-        if self.cfg.get(CFG_KEY_column_time)!=self.column_time_var.get():
-            self.cfg.set(CFG_KEY_column_time,self.column_time_var.get())
-
-        if self.cfg.get(CFG_KEY_column_size)!=self.column_size_var.get():
-            self.cfg.set(CFG_KEY_column_size,self.column_size_var.get())
-
-        if self.cfg.get(CFG_KEY_column_free)!=self.column_free_var.get():
-            self.cfg.set(CFG_KEY_column_free,self.column_free_var.get())
+        for _column,key,variable in self.main_tree_column_options:
+            if self.cfg.get(key)!=variable.get():
+                self.cfg.set(key,variable.get())
 
         if self.cfg.get(CFG_KEY_select_found)!=self.select_found_var.get():
             self.cfg.set(CFG_KEY_select_found,self.select_found_var.get())

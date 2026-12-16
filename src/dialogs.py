@@ -27,6 +27,7 @@
 ####################################################################################
 
 from os import name as os_name
+import re
 from tkinter import Frame,Label,BooleanVar,DoubleVar,StringVar,Toplevel,Canvas,Text
 from tkinter.ttk import Button,Scrollbar,Progressbar,Checkbutton,Entry,Combobox
 
@@ -155,6 +156,8 @@ class GenericDialog:
             self.widget.bind(sequence,preserve_selection)
 
     def set_mins(self,min_width,min_height):
+        self.min_width=min_width
+        self.min_height=min_height
         self.widget.minsize(min_width, min_height)
 
     def get_geometry_key(self):
@@ -176,7 +179,59 @@ class GenericDialog:
             geometry=geometry_map.get(self.get_legacy_geometry_key())
         if not geometry and self.get_geometry_key()=='search_results':
             geometry=self.geometry_config.cfg.get('geometry_search')
-        return geometry
+        if not geometry:
+            return None
+        return self.normalize_saved_geometry(geometry)
+
+    def normalize_saved_geometry(self,geometry):
+        match=re.fullmatch(r'(\d+)x(\d+)([+-]\d+)([+-]\d+)',str(geometry))
+        if not match:
+            return None
+
+        screen_width=self.widget.winfo_vrootwidth() or self.widget.winfo_screenwidth()
+        screen_height=self.widget.winfo_vrootheight() or self.widget.winfo_screenheight()
+        screen_x=self.widget.winfo_vrootx()
+        screen_y=self.widget.winfo_vrooty()
+        if screen_width<=0 or screen_height<=0:
+            return None
+
+        required_width=max(self.min_width,self.area_buttons_all.winfo_reqwidth())
+        min_width=min(required_width,screen_width)
+        min_height=min(self.min_height,screen_height)
+        width=min(max(int(match.group(1)),min_width),screen_width)
+        height=min(max(int(match.group(2)),min_height),screen_height)
+
+        x_offset=int(match.group(3))
+        y_offset=int(match.group(4))
+        x=screen_x + (screen_width-width+x_offset if match.group(3).startswith('-') else x_offset)
+        y=screen_y + (screen_height-height+y_offset if match.group(4).startswith('-') else y_offset)
+        if x<screen_x or y<screen_y or x+width>screen_x+screen_width or y+height>screen_y+screen_height:
+            return None
+
+        return f'{width}x{height}{x-screen_x:+d}{y-screen_y:+d}'
+
+    def refresh_layout(self):
+        widget=self.widget
+        if not widget.winfo_exists():
+            return
+        widget.update_idletasks()
+
+        screen_width=widget.winfo_vrootwidth() or widget.winfo_screenwidth()
+        screen_height=widget.winfo_vrootheight() or widget.winfo_screenheight()
+        if screen_width<=0 or screen_height<=0:
+            return
+
+        required_width=max(self.min_width,self.area_buttons_all.winfo_reqwidth())
+        widget.minsize(min(required_width,screen_width),min(self.min_height,screen_height))
+
+        if widget.state()=='withdrawn':
+            return
+        width=max(widget.winfo_width(),min(required_width,screen_width))
+        height=max(widget.winfo_height(),min(self.min_height,screen_height))
+        if width!=widget.winfo_width() or height!=widget.winfo_height():
+            widget.geometry(f'{width}x{height}')
+            widget.update_idletasks()
+            set_geometry_by_parent(widget,self.parent)
 
     def save_geometry(self):
         if not self.remember_geometry or not self.geometry_config:
@@ -225,6 +280,7 @@ class GenericDialog:
             self.pre_focus=None
 
         widget.update()
+        self.refresh_layout()
         saved_geometry=self.get_saved_geometry()
         if saved_geometry:
             widget.geometry(saved_geometry)
@@ -302,8 +358,18 @@ class GenericDialog:
                 self.parent.config(cursor="")
 
 class LabelDialog(GenericDialog):
-    def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=300,min_height=120):
-        super().__init__(parent,icon,bg_color,'',pre_show,post_close,min_width,min_height)
+    def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=300,min_height=120,modal=True):
+        super().__init__(
+            parent,
+            icon,
+            bg_color,
+            '',
+            pre_show,
+            post_close,
+            min_width,
+            min_height,
+            modal=modal,
+        )
 
         self.label = Label(self.area_main, text='',justify='center',bg=self.bg_color)
         self.label.grid(row=0,column=0,padx=5,pady=5)

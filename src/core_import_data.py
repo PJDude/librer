@@ -214,9 +214,27 @@ class LibrerCoreImportDataMixin:
                 folder_count+=1
         record.header.quant_files=file_count
         record.header.quant_folders=folder_count
-        record.header.sum_size=total_size
+        record.header.scanned_size=total_size
         record.header.items_names=len(record.filenames)
         record.header.items_cd=len(record.customdata)
+        customdata_stats_size=defaultdict(int)
+        customdata_stats_refs=defaultdict(int)
+        customdata_rules={
+            cd_index:item[0] if isinstance(item,(tuple,list)) and item else 0
+            for cd_index,item in enumerate(record.customdata)
+        }
+        for item in record.customdata:
+            if isinstance(item,(tuple,list)) and len(item)>2:
+                rule_nr=item[0]
+            else:
+                rule_nr=0
+            customdata_stats_size[rule_nr]+=asizeof(item)
+        for node_info in record.scan_cd_info.values():
+            cd_index=node_info.get(CD_INDEX_ID)
+            if cd_index is not None:
+                customdata_stats_refs[customdata_rules.get(cd_index,0)]+=1
+        record.header.cde_stats_size=dict(customdata_stats_size)
+        record.header.cde_stats_refs=dict(customdata_stats_refs)
         record.filestructure=()
         record.pack_data(
             results_queue_put or (lambda _message: None),

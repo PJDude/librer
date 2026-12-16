@@ -117,13 +117,23 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                     and type(entry.get('mtime_ns')) is int
                     and isinstance(entry.get('version'),str)
                     and isinstance(entry.get('header'),dict)
-                    and set(entry['header'])==set(header_basic_fields)
+                    and 'header' not in entry['header']
+                    and type(entry.get('record_size')) is int
+                    and entry['record_size']>=0
+                    and type(entry.get('cd_size')) is int
+                    and entry['cd_size']>=-1
+                    and type(entry.get('cd_refs')) is int
+                    and entry['cd_refs']>=-1
                 ):
-                    records[file_name]={
+                    cached_entry={
                         'mtime_ns':entry['mtime_ns'],
                         'version':entry['version'],
                         'header':entry['header'],
+                        'record_size':entry['record_size'],
+                        'cd_size':entry['cd_size'],
+                        'cd_refs':entry['cd_refs'],
                     }
+                    records[file_name]=cached_entry
             self.log.info('read %d record header cache entries',len(records))
             return records
         except Exception as e:
@@ -138,13 +148,25 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
             existing_files={file_name for file_name,_ in self.record_files_list}
             records={}
             for file_name,entry in self.record_header_cache.items():
-                if file_name not in existing_files:
+                if (
+                    file_name not in existing_files
+                    or not isinstance(entry,dict)
+                    or not isinstance(entry.get('header'),dict)
+                    or type(entry.get('record_size')) is not int
+                    or type(entry.get('cd_size')) is not int
+                    or entry['cd_size'] < -1
+                    or type(entry.get('cd_refs')) is not int
+                    or entry['cd_refs'] < -1
+                ):
                     continue
                 try:
-                    current_mtime_ns=stat(path_join(self.db_dir,file_name)).st_mtime_ns
+                    current_stat=stat(path_join(self.db_dir,file_name))
                 except OSError:
                     continue
-                if current_mtime_ns==entry['mtime_ns']:
+                if (
+                    current_stat.st_mtime_ns==entry['mtime_ns']
+                    and current_stat.st_size==entry['record_size']
+                ):
                     records[file_name]=entry
 
             packed_cache=packb({
@@ -219,15 +241,17 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
             return False
 
         file_name=record.file_name
+        record.header.record_size=record_stat.st_size
         file_sizes=dict(self.record_files_list)
         file_sizes[file_name]=record_stat.st_size
         self.record_files_list=sorted(file_sizes.items())
         self.record_files_mtime_ns[file_name]=record_stat.st_mtime_ns
-        cached_header,_header_info=header_data_parts(record.header)
+        cached_header_data=record_header_cache_data(record)
         self.record_header_cache[file_name]={
             'mtime_ns':record_stat.st_mtime_ns,
             'version':record.header.data_format_version,
-            'header':cached_header,
+            **cached_header_data,
+            'record_size':record_stat.st_size,
         }
         self.log.info('updated record header cache for %s',file_name)
         if persist:

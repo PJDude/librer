@@ -125,10 +125,14 @@ class GuiNavigationMixin:
         if col:
             colname=tree.column(col,'id')
             if tree.identify("region", event.x, event.y) == 'heading':
-                if colname in ('path','size_h','ctime_h','free_h'):
+                if colname in self.REAL_SORT_COLUMN:
                     if self.cfg.get(CFG_KEY_SHOW_TOOLTIPS_HELP):
-                        self.tooltip_lab_configure(text='Sort by %s' % self.org_label[colname])
-                        self.tooltip_deiconify()
+                        tooltip_text=self.tree_column_tooltips.get(colname)
+                        if tooltip_text:
+                            self.tooltip_lab_configure(text=STR(tooltip_text))
+                            self.tooltip_deiconify()
+                        else:
+                            self.hide_tooltip()
                 else:
                     self.hide_tooltip()
 
@@ -313,9 +317,9 @@ class GuiNavigationMixin:
         dialog = self.get_settings_dialog()
         self.settings_language_original=self.cfg_get(CFG_LANG)
         self.settings_theme_original=self.cfg_get(CFG_THEME)
-        self.settings_column_visibility_original=(
-            self.cfg.get(CFG_KEY_column_time),
-            self.cfg.get(CFG_KEY_column_size),
+        self.settings_column_visibility_original=tuple(
+            variable.get()
+            for _column,_key,variable in self.main_tree_column_options
         )
         self.lang_var.set(self.settings_language_original)
         self.theme_var.set(self.settings_theme_original)
@@ -1732,7 +1736,7 @@ class GuiNavigationMixin:
             self.tree.move(record_item,'',0)
 
             if group:
-                size=record.header.sum_size
+                size=record.header.scanned_size
                 self.group_to_size_sum[group]-=size
                 self.single_group_update_size(group)
 
@@ -1753,7 +1757,7 @@ class GuiNavigationMixin:
             dial = self.get_assign_to_group_dialog()
             dial.combobox.configure(values=values)
 
-            size=record.header.sum_size
+            size=record.header.scanned_size
 
             if not current:
                 if self.last_assign_to_group_group in values:
@@ -1808,7 +1812,7 @@ class GuiNavigationMixin:
         colname_real = self.REAL_SORT_COLUMN[colname]
         #print('colname_real:',colname_real)
 
-        if colname_real!='free':
+        if colname_real in ('data','size','ctime'):
             for record in librer_core.records:
                 record.find_items_postroces_and_sort(colname_real,reverse)
             #print(record.find_result)

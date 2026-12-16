@@ -1025,6 +1025,35 @@ class LANGUAGES:
         },
         'Imported custom data':{
             'pl':'Zaimportowane dane użytkownika',
+            'es':'Datos personalizados importados',
+            'ru':'Импортированные пользовательские данные',
+            'de':'Importierte benutzerdefinierte Daten',
+            'it':'Dati personalizzati importati',
+            'fr':'Données personnalisées importées',
+        },
+        'Source details':{
+            'pl':'Szczegóły źródła',
+            'es':'Detalles del origen',
+            'ru':'Сведения об источнике',
+            'de':'Quellendetails',
+            'it':'Dettagli della fonte',
+            'fr':'Détails de la source',
+        },
+        'Custom Data source information':{
+            'pl':'Informacje o źródle danych użytkownika',
+            'es':'Información sobre el origen de los datos personalizados',
+            'ru':'Информация об источнике пользовательских данных',
+            'de':'Informationen zur Quelle der benutzerdefinierten Daten',
+            'it':'Informazioni sulla fonte dei dati personalizzati',
+            'fr':'Informations sur la source des données personnalisées',
+        },
+        'Return code':{
+            'pl':'Kod zakończenia',
+            'es':'Código de retorno',
+            'ru':'Код возврата',
+            'de':'Rückgabecode',
+            'it':'Codice di ritorno',
+            'fr':'Code de retour',
         },
         'Custom Data Extraction ended with error':{
             'pl':'Ekstrakcja Danych Użytkownika zakończona błędem',
@@ -2068,6 +2097,14 @@ class LANGUAGES:
             'it': 'Dimensione',
             'fr': 'Taille'
         },
+        'Scanned size': {
+            'pl': 'Rozmiar danych',
+            'es': 'Tamaño escaneado',
+            'ru': 'Размер данных',
+            'de': 'Erfasste Größe',
+            'it': 'Dimensione scansionata',
+            'fr': 'Taille analysée'
+        },
         'Start scanning.\n\nIf any Custom Data Extractor is enabled it will be executed\nwith every file that meets its criteria (mask & size).': {
             'pl': 'Rozpocznij skanowanie.\n\nJeśli włączony jest dowolny Ekstraktor Danych, zostanie on uruchomiony\nz każdym plikiem spełniającym jego kryteria (maska i rozmiar)',
             'es': 'Iniciar escaneo.\n\nSi algún extractor de datos del usuario está habilitado, se ejecutará\ncon cada archivo que cumpla con sus criterios (máscara y tamaño).',
@@ -2076,13 +2113,13 @@ class LANGUAGES:
             'it': 'Avvia scansione.\n\nSe è attivato un estrattore di dati utente, verrà eseguito\ncon ogni file che soddisfa i suoi criteri (maschera e dimensione).',
             'fr': 'Démarrer l\'analyse.\n\nSi un extracteur de données utilisateur est activé, il sera exécuté\navec chaque fichier qui respecte ses critères (masque et taille).'
         },
-        'Sum data size         ': {
-            'pl': 'Sumaryczna ilość danych    ',
-            'es': 'Tamaño total de datos    ',
-            'ru': 'Общий размер данных    ',
-            'de': 'Gesamtgröße der Daten    ',
-            'it': 'Dimensione totale dei dati    ',
-            'fr': 'Taille totale des données    '
+        'Scanned data size      ': {
+            'pl': 'Rozmiar skanowanych danych ',
+            'es': 'Tamaño de datos escaneados ',
+            'ru': 'Размер просканированных данных ',
+            'de': 'Größe der erfassten Daten ',
+            'it': 'Dimensione dei dati scansionati ',
+            'fr': 'Taille des données analysées '
         },
         'Sum files quantity    ': {
             'pl': 'Sumaryczna ilość plików    ',
@@ -2175,6 +2212,46 @@ class LANGUAGES:
             'de': 'Zeit',
             'it': 'Tempo',
             'fr': 'Temps',
+        },
+        'Rec size': {
+            'pl': 'Rozm. rek.',
+            'es': 'Tam. reg.',
+            'ru': 'Размер зап.',
+            'de': 'Dat.größe',
+            'it': 'Dim. rec.',
+            'fr': 'Taille rec.',
+        },
+        'Scan path': {
+            'pl': 'Ścieżka skan.',
+            'es': 'Ruta escan.',
+            'ru': 'Путь скан.',
+            'de': 'Scanpfad',
+            'it': 'Percorso sc.',
+            'fr': 'Chemin scan',
+        },
+        'CD size': {
+            'pl': 'Rozm. CD',
+            'es': 'Tam. CD',
+            'ru': 'Размер CD',
+            'de': 'CD-Größe',
+            'it': 'Dim. CD',
+            'fr': 'Taille CD',
+        },
+        'CD refs': {
+            'pl': 'Ref. CD',
+            'es': 'Refs. CD',
+            'ru': 'Ссылки CD',
+            'de': 'CD-Refs.',
+            'it': 'Rif. CD',
+            'fr': 'Réf. CD',
+        },
+        'FS items': {
+            'pl': 'Elem. FS',
+            'es': 'Elem. FS',
+            'ru': 'Элем. ФС',
+            'de': 'FS-Elemente',
+            'it': 'Elem. FS',
+            'fr': 'Éléments FS',
         },
         'UP_TOOLTIP':{
             'en': 'Use the arrow to change the order\nin which CDE criteria are checked.\n\nIf a file meets several CDE criteria\n(mask & size), the one with higher priority\nwill be executed. In this table, the first\none from the top has the highest priority,\nthe next ones have lower and lower priority.',
@@ -2978,13 +3055,13 @@ class LANGUAGES:
             'it': 'Mostra o nascondi la colonna della data di modifica\nnell’elenco dei record.',
             'fr': 'Afficher ou masquer la colonne de modification\ndans la liste des enregistrements.'
         },
-        'Show or hide the file-size column\nin the record list.': {
-            'pl': 'Pokaż lub ukryj kolumnę rozmiaru pliku\nna liście rekordów.',
-            'es': 'Muestra u oculta la columna del tamaño\nen la lista de registros.',
-            'ru': 'Показывать или скрывать столбец размера файла\nв списке записей.',
-            'de': 'Die Dateigrößenspalte in der Datensatzliste\nanzeigen oder ausblenden.',
-            'it': 'Mostra o nascondi la colonna della dimensione\nnell’elenco dei record.',
-            'fr': 'Afficher ou masquer la colonne de taille\ndans la liste des enregistrements.'
+        'Show or hide the total size of files found during scanning.': {
+            'pl': 'Pokaż lub ukryj łączny rozmiar plików znalezionych podczas skanowania.',
+            'es': 'Muestra u oculta el tamaño total de los archivos encontrados durante el escaneo.',
+            'ru': 'Показать или скрыть общий размер файлов, найденных при сканировании.',
+            'de': 'Die Gesamtgröße der beim Scannen gefundenen Dateien ein- oder ausblenden.',
+            'it': 'Mostra o nascondi la dimensione totale dei file trovati durante la scansione.',
+            'fr': 'Afficher ou masquer la taille totale des fichiers trouvés lors de l’analyse.'
         },
         'Show or hide the free-space column\nin the record list.': {
             'pl': 'Pokaż lub ukryj kolumnę wolnego miejsca\nna liście rekordów.',
@@ -3170,13 +3247,13 @@ class LANGUAGES:
             'it': 'Chiedi prima di sostituire i record con lo stesso percorso scansionato',
             'fr': 'Demander avant de remplacer les enregistrements ayant le même chemin analysé'
         },
-        "Show 'Size' column": {
-            'pl': 'Pokaż kolumnę „Rozmiar”',
-            'es': 'Mostrar la columna «Tamaño»',
-            'ru': 'Показывать столбец «Размер»',
-            'de': 'Spalte „Größe“ anzeigen',
-            'it': 'Mostra la colonna «Dimensione»',
-            'fr': 'Afficher la colonne « Taille »'
+        "Show 'Scanned size' column": {
+            'pl': 'Pokaż kolumnę „Rozmiar danych”',
+            'es': 'Mostrar la columna «Tamaño escaneado»',
+            'ru': 'Показывать столбец «Размер данных»',
+            'de': 'Spalte „Erfasste Größe“ anzeigen',
+            'it': 'Mostra la colonna «Dimensione scansionata»',
+            'fr': 'Afficher la colonne « Taille analysée »'
         },
         "Show 'Time' column": {
             'pl': 'Pokaż kolumnę „Czas”',
@@ -3193,6 +3270,158 @@ class LANGUAGES:
             'de': 'Spalte „Frei“ anzeigen',
             'it': 'Mostra la colonna «Libero»',
             'fr': 'Afficher la colonne « Libre »'
+        },
+        "Show 'Rec size' column": {
+            'pl': 'Pokaż kolumnę „Rozm. rek.”',
+            'es': 'Mostrar columna «Tam. reg.»',
+            'ru': 'Показывать «Размер зап.»',
+            'de': 'Spalte „Dat.größe“ anzeigen',
+            'it': 'Mostra la colonna «Dim. rec.»',
+            'fr': 'Afficher « Taille rec. »'
+        },
+        "Show 'Scan path' column": {
+            'pl': 'Pokaż kolumnę „Ścieżka skan.”',
+            'es': 'Mostrar columna «Ruta escan.»',
+            'ru': 'Показывать «Путь скан.»',
+            'de': 'Spalte „Scanpfad“ anzeigen',
+            'it': 'Mostra «Percorso sc.»',
+            'fr': 'Afficher « Chemin scan »'
+        },
+        "Show 'CD size' column": {
+            'pl': 'Pokaż kolumnę „Rozm. CD”',
+            'es': 'Mostrar columna «Tam. CD»',
+            'ru': 'Показывать «Размер CD»',
+            'de': 'Spalte „CD-Größe“ anzeigen',
+            'it': 'Mostra la colonna «Dim. CD»',
+            'fr': 'Afficher la colonne « Taille CD »'
+        },
+        "Show 'CD refs' column": {
+            'pl': 'Pokaż kolumnę „Ref. CD”',
+            'es': 'Mostrar columna «Refs. CD»',
+            'ru': 'Показывать «Ссылки CD»',
+            'de': 'Spalte „CD-Refs.“ anzeigen',
+            'it': 'Mostra la colonna «Rif. CD»',
+            'fr': 'Afficher la colonne « Réf. CD »'
+        },
+        "Show 'FS items' column": {
+            'pl': 'Pokaż kolumnę „Elem. FS”',
+            'es': 'Mostrar columna «Elem. FS»',
+            'ru': 'Показывать «Элем. ФС»',
+            'de': 'Spalte „FS-Elemente“ anzeigen',
+            'it': 'Mostra la colonna «Elem. FS»',
+            'fr': 'Afficher la colonne « Éléments FS »'
+        },
+        'Show or hide the record file size column.': {
+            'pl': 'Pokazuj lub ukrywaj rozmiar pliku rekordu.',
+            'es': 'Mostrar u ocultar el tamaño del archivo del registro.',
+            'ru': 'Показывать или скрывать размер файла записи.',
+            'de': 'Die Größe der Datensatzdatei anzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi la dimensione del file del record.',
+            'fr': 'Afficher ou masquer la taille du fichier d’enregistrement.'
+        },
+        'Show or hide the scanned path column.': {
+            'pl': 'Pokazuj lub ukrywaj skanowaną ścieżkę.',
+            'es': 'Mostrar u ocultar la ruta escaneada.',
+            'ru': 'Показывать или скрывать путь сканирования.',
+            'de': 'Den Scanpfad anzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi il percorso scansionato.',
+            'fr': 'Afficher ou masquer le chemin analysé.'
+        },
+        'Show or hide the extracted Custom Data size column.': {
+            'pl': 'Pokazuj lub ukrywaj rozmiar rozpakowanych danych CD.',
+            'es': 'Mostrar u ocultar el tamaño de los datos CD extraídos.',
+            'ru': 'Показывать или скрывать размер извлеченных данных CD.',
+            'de': 'Die Größe der extrahierten CD-Daten anzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi la dimensione dei dati CD estratti.',
+            'fr': 'Afficher ou masquer la taille des données CD extraites.'
+        },
+        'Show or hide the Custom Data references column.': {
+            'pl': 'Pokazuj lub ukrywaj liczbę odwołań do danych CD.',
+            'es': 'Mostrar u ocultar el número de referencias a datos CD.',
+            'ru': 'Показывать или скрывать число ссылок на данные CD.',
+            'de': 'Die Anzahl der CD-Datenverweise anzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi il numero di riferimenti ai dati CD.',
+            'fr': 'Afficher ou masquer le nombre de références aux données CD.'
+        },
+        'Show or hide the file system item count column.': {
+            'pl': 'Pokazuj lub ukrywaj liczbę elementów systemu plików.',
+            'es': 'Mostrar u ocultar el número de elementos del sistema de archivos.',
+            'ru': 'Показывать или скрывать число элементов файловой системы.',
+            'de': 'Die Anzahl der Dateisystemelemente anzeigen oder ausblenden.',
+            'it': 'Mostra o nascondi il numero di elementi del file system.',
+            'fr': 'Afficher ou masquer le nombre d’éléments du système de fichiers.'
+        },
+        'Sort by record name.': {
+            'pl': 'Sortuj według nazwy rekordu.',
+            'es': 'Ordenar por nombre del registro.',
+            'ru': 'Сортировать по имени записи.',
+            'de': 'Nach Datensatzname sortieren.',
+            'it': 'Ordina per nome del record.',
+            'fr': 'Trier par nom de l’enregistrement.'
+        },
+        'Sort by total size of files found during scanning.': {
+            'pl': 'Sortuj według łącznego rozmiaru plików znalezionych podczas skanowania.',
+            'es': 'Ordenar por el tamaño total de los archivos encontrados durante el análisis.',
+            'ru': 'Сортировать по общему размеру файлов, найденных при сканировании.',
+            'de': 'Nach der Gesamtgröße der beim Scannen gefundenen Dateien sortieren.',
+            'it': 'Ordina per dimensione totale dei file trovati durante la scansione.',
+            'fr': 'Trier par taille totale des fichiers trouvés lors de l’analyse.'
+        },
+        'Sort by record creation time.': {
+            'pl': 'Sortuj według czasu utworzenia rekordu.',
+            'es': 'Ordenar por fecha de creación del registro.',
+            'ru': 'Сортировать по времени создания записи.',
+            'de': 'Nach Erstellungszeit des Datensatzes sortieren.',
+            'it': 'Ordina per data di creazione del record.',
+            'fr': 'Trier par date de création de l’enregistrement.'
+        },
+        'Sort by free space recorded during scanning.': {
+            'pl': 'Sortuj według ilości wolnego miejsca zapisanej podczas skanowania.',
+            'es': 'Ordenar por el espacio libre registrado durante el análisis.',
+            'ru': 'Сортировать по объёму свободного места, записанному при сканировании.',
+            'de': 'Nach dem beim Scannen erfassten freien Speicherplatz sortieren.',
+            'it': 'Ordina per spazio libero registrato durante la scansione.',
+            'fr': 'Trier par espace libre enregistré lors de l’analyse.'
+        },
+        'Sort by the size of the record file.': {
+            'pl': 'Sortuj według rozmiaru pliku rekordu.',
+            'es': 'Ordenar por el tamaño del archivo del registro.',
+            'ru': 'Сортировать по размеру файла записи.',
+            'de': 'Nach Größe der Datensatzdatei sortieren.',
+            'it': 'Ordina per dimensione del file del record.',
+            'fr': 'Trier par taille du fichier d’enregistrement.'
+        },
+        'Sort by the path scanned for this record.': {
+            'pl': 'Sortuj według ścieżki skanowania tego rekordu.',
+            'es': 'Ordenar por la ruta analizada para este registro.',
+            'ru': 'Сортировать по пути, просканированному для этой записи.',
+            'de': 'Nach dem für diesen Datensatz gescannten Pfad sortieren.',
+            'it': 'Ordina per percorso analizzato per questo record.',
+            'fr': 'Trier par chemin analysé pour cet enregistrement.'
+        },
+        'Sort by the size of extracted Custom Data.': {
+            'pl': 'Sortuj według rozmiaru rozpakowanych danych niestandardowych.',
+            'es': 'Ordenar por el tamaño de los datos personalizados extraídos.',
+            'ru': 'Сортировать по размеру извлечённых пользовательских данных.',
+            'de': 'Nach Größe der extrahierten benutzerdefinierten Daten sortieren.',
+            'it': 'Ordina per dimensione dei dati personalizzati estratti.',
+            'fr': 'Trier par taille des données personnalisées extraites.'
+        },
+        'Sort by the number of Custom Data references.': {
+            'pl': 'Sortuj według liczby odwołań do danych niestandardowych.',
+            'es': 'Ordenar por número de referencias a los datos personalizados.',
+            'ru': 'Сортировать по числу ссылок на пользовательские данные.',
+            'de': 'Nach Anzahl der Verweise auf benutzerdefinierte Daten sortieren.',
+            'it': 'Ordina per numero di riferimenti ai dati personalizzati.',
+            'fr': 'Trier par nombre de références aux données personnalisées.'
+        },
+        'Sort by the number of file system items.': {
+            'pl': 'Sortuj według liczby elementów systemu plików.',
+            'es': 'Ordenar por número de elementos del sistema de archivos.',
+            'ru': 'Сортировать по количеству элементов файловой системы.',
+            'de': 'Nach Anzahl der Dateisystemelemente sortieren.',
+            'it': 'Ordina per numero di elementi del file system.',
+            'fr': 'Trier par nombre d’éléments du système de fichiers.'
         },
         'Show help tooltips': {
             'pl': 'Pokazuj podpowiedzi pomocy',
@@ -3273,6 +3502,14 @@ class LANGUAGES:
             'de': 'Erfasster Speicherplatz',
             'it': 'Spazio scansionato',
             'fr': 'Espace analysé',
+        },
+        'Scanned data size': {
+            'pl': 'Rozmiar skanowanych danych',
+            'es': 'Tamaño de datos escaneados',
+            'ru': 'Размер просканированных данных',
+            'de': 'Größe der erfassten Daten',
+            'it': 'Dimensione dei dati scansionati',
+            'fr': 'Taille des données analysées',
         },
         'Scanned files': {
             'pl': 'Zeskanowane pliki',

@@ -276,10 +276,14 @@ class LibrerCoreRecordOpsMixin:
             file_path=path_join(self.db_dir,file_name)
             cached_header=self.record_header_cache.get(file_name)
             try:
-                file_mtime_ns=stat(file_path).st_mtime_ns
+                file_stat=stat(file_path)
             except OSError:
-                file_mtime_ns=None
-            if cached_header and cached_header['mtime_ns']!=file_mtime_ns:
+                file_stat=None
+            if cached_header and (
+                file_stat is None
+                or cached_header['mtime_ns']!=file_stat.st_mtime_ns
+                or cached_header['record_size']!=file_stat.st_size
+            ):
                 self.record_header_cache.pop(file_name,None)
                 cached_header=None
 
@@ -291,15 +295,22 @@ class LibrerCoreRecordOpsMixin:
             else:
                 header_cache_hits+=new_record._loaded_header_from_cache
                 try:
-                    loaded_mtime_ns=stat(file_path).st_mtime_ns
+                    loaded_stat=stat(file_path)
                 except OSError:
-                    loaded_mtime_ns=None
-                if file_mtime_ns is not None and loaded_mtime_ns==file_mtime_ns:
-                    cached_header_data,_header_info=header_data_parts(new_record.header)
+                    loaded_stat=None
+                if (
+                    file_stat is not None
+                    and loaded_stat is not None
+                    and loaded_stat.st_mtime_ns==file_stat.st_mtime_ns
+                    and loaded_stat.st_size==file_stat.st_size
+                ):
+                    new_record.header.record_size=loaded_stat.st_size
+                    cached_header_data=record_header_cache_data(new_record)
                     self.record_header_cache[file_name]={
-                        'mtime_ns':file_mtime_ns,
+                        'mtime_ns':loaded_stat.st_mtime_ns,
                         'version':new_record.header.data_format_version,
-                        'header':cached_header_data,
+                        **cached_header_data,
+                        'record_size':loaded_stat.st_size,
                     }
                 else:
                     self.record_header_cache.pop(file_name,None)

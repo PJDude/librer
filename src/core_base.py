@@ -67,8 +67,12 @@ DATA_FORMAT_VERSION_OLDER='0021'
 DATA_FORMAT_VERSION_PREVIOUS='0022'
 DATA_FORMAT_VERSION_PREVIOUS_LAYOUT='0023'
 DATA_FORMAT_VERSION_PREVIOUS_FORMAT='0024'
-DATA_FORMAT_VERSION='0025'
-DATA_FORMAT_VERSION_CURRENT_LAYOUT=(DATA_FORMAT_VERSION_OLDER,DATA_FORMAT_VERSION_PREVIOUS,DATA_FORMAT_VERSION_PREVIOUS_LAYOUT,DATA_FORMAT_VERSION_PREVIOUS_FORMAT,DATA_FORMAT_VERSION)
+DATA_FORMAT_VERSION_PREVIOUS_HEADER='0025'
+DATA_FORMAT_VERSION_PREVIOUS_CACHE='0026'
+DATA_FORMAT_VERSION_PREVIOUS_INFO='0027'
+DATA_FORMAT_VERSION='0028'
+DATA_FORMAT_VERSION_CURRENT_LAYOUT=(DATA_FORMAT_VERSION_OLDER,DATA_FORMAT_VERSION_PREVIOUS,DATA_FORMAT_VERSION_PREVIOUS_LAYOUT,DATA_FORMAT_VERSION_PREVIOUS_FORMAT,DATA_FORMAT_VERSION_PREVIOUS_HEADER,DATA_FORMAT_VERSION_PREVIOUS_CACHE,DATA_FORMAT_VERSION_PREVIOUS_INFO,DATA_FORMAT_VERSION)
+DATA_FORMAT_VERSION_DIRECT_READ=(DATA_FORMAT_VERSION_PREVIOUS_HEADER,DATA_FORMAT_VERSION_PREVIOUS_CACHE,DATA_FORMAT_VERSION_PREVIOUS_INFO,DATA_FORMAT_VERSION)
 ZSTD_MAX_COMPRESSION_LEVEL=22
 ZSTD_COMPRESSION_JOB_SIZE=2*1024*1024
 ZSTD_COMPRESSION_PROGRESS_SIZE=1024*1024
@@ -291,12 +295,12 @@ def compress_with_header_update(
             #print('save-unpacked:',tablabel,unpacked)
 
         if write_raw:
-            zip_file.writestr(filelabel + ".raw",data_ser_mp)
+            zip_file.writestr(filelabel + ".msgpack",data_ser_mp)
             if isinstance(data_to_pack,dict):
                 debug_text='\n'.join(f'{key}: {value}' for key,value in data_to_pack.items())
             else:
                 debug_text='\n'.join(str(value) for value in data_to_pack)
-            zip_file.writestr(filelabel + ".str",debug_text)
+            zip_file.writestr(filelabel + ".txt",debug_text)
         else:
             zip_file.writestr(filelabel,data_ser_compr)
 
@@ -390,9 +394,9 @@ record_component_legacy_names={
     "cd_indexes":("fs_cd_nrs",),
     "cd":("customdata",),
 }
-occupancy_header_fields=("zipinfo","ext_stats","ext_stats_size")
+occupancy_header_fields=("zipinfo","ext_stats","ext_stats_size","record_size","cd_size","cd_refs")
 header_basic_fields=(
-    'label','scan_path','creation_time','rid','quant_files','quant_folders','sum_size','free',
+    'label','scan_path','creation_time','rid','quant_files','quant_folders','scanned_size','free',
     'creation_os','creation_host','compression_level','items_names','items_cd',
 )
 obsolete_header_fields={'references_names','references_cd','cde_size_extracted'}
@@ -402,6 +406,53 @@ def record_component_name(zip_file,component_name):
     if component_name in names:
         return component_name
     return next((legacy_name for legacy_name in record_component_legacy_names.get(component_name,()) if legacy_name in names),None)
+
+def record_header_column_totals(header):
+    if not getattr(header,'items_cd',0):
+        return 0,0
+
+    totals=[]
+    for stats_field,cache_field in (
+        ('cde_stats_size','cd_size'),
+        ('cde_stats_refs','cd_refs'),
+    ):
+        stats=getattr(header,stats_field,None)
+        if isinstance(stats,dict) and stats:
+            total=sum(
+                value
+                for value in stats.values()
+                if type(value) is int and value>=0
+            )
+        else:
+            cached_total=getattr(header,cache_field,-1)
+            total=cached_total if type(cached_total) is int and cached_total>=0 else -1
+        totals.append(total)
+    return tuple(totals)
+
+def record_header_cache_data(record):
+    header_parts=getattr(record,'_record_header_parts',None)
+    if (
+        not isinstance(header_parts,tuple)
+        or len(header_parts)!=2
+        or not isinstance(header_parts[0],dict)
+    ):
+        header_parts=header_data_parts(record.header)
+    cd_size,cd_refs=record_header_column_totals(record.header)
+    if record.header.items_cd and cd_size<=0:
+        measured_size=record._measure_customdata_entries_size()
+        cd_size=measured_size if type(measured_size) is int and measured_size>=0 else -1
+        record.header.cd_size=cd_size
+    if record.header.items_cd and cd_refs<=0:
+        if record.decompressed_filestructure or record.decompress_filestructure():
+            cd_refs=len(record.cd_indexes)
+        else:
+            cd_refs=-1
+        record.header.cd_refs=cd_refs
+    return {
+        'header':dict(header_parts[0]),
+        'cd_size':cd_size,
+        'cd_refs':cd_refs,
+    }
 
 def normalize_cd_indexes(index_data):
     if isinstance(index_data,dict):
@@ -454,6 +505,11 @@ def filesystem_data_with_root(filesystem_data):
     }
 
 def normalize_header_component_names(header):
+    header_data=getattr(header,'__dict__',None)
+    if isinstance(header_data,dict) and 'sum_size' in header_data:
+        legacy_size=header_data.pop('sum_size')
+        header_data['scanned_size']=legacy_size
+
     compression_time=getattr(header,'compression_time',None)
     if isinstance(compression_time,dict):
         for new_name,old_names in record_component_legacy_names.items():
@@ -615,6 +671,7 @@ def copy_current_record_components(source_zip,target_zip,header,progress_callbac
     normalize_header_component_names(header)
 
 def header_data_parts(header):
+    normalize_header_component_names(header)
     header_data=header.__dict__
     header_basic={key:value for key,value in header_data.items() if key in header_basic_fields}
     header_info={
@@ -657,8 +714,11 @@ class Header :
 
         self.quant_files = 0
         self.quant_folders = 0
-        self.sum_size = 0
+        self.scanned_size = 0
         self.free = -1
+        self.record_size = -1
+        self.cd_size = -1
+        self.cd_refs = -1
         self.data_format_version=DATA_FORMAT_VERSION
 
         self.files_cde_size = 0
@@ -671,6 +731,7 @@ class Header :
 
         self.cde_list = []
         self.cde_stats_size={}
+        self.cde_stats_refs={}
         self.files_cde_errors_quant = {}
         self.cde_errors_quant_all = 0
         self.cde_stats_time_all = 0
@@ -685,3 +746,11 @@ class Header :
         self.compression_time['cd']=0
 
         self.history_stack=[ (CREATION_CODE,int(time())) ]
+
+    @property
+    def sum_size(self):
+        return self.scanned_size
+
+    @sum_size.setter
+    def sum_size(self,value):
+        self.scanned_size=value

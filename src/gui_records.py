@@ -627,7 +627,7 @@ class GuiRecordsMixin:
         self.tree.delete(record_item)
 
         group=librer_core.get_record_group(record_to_delete)
-        size=record_to_delete.header.sum_size
+        size=record_to_delete.header.scanned_size
 
         del self.record_to_item[record_to_delete]
         del self.item_to_record[record_item]
@@ -964,7 +964,7 @@ class GuiRecordsMixin:
         self.hide_tooltip()
         self.popup_unpost()
         self.status(STR('loading filestructure ...'))
-        self.main.update()
+        self.main.update_idletasks()
         record.decompress_filestructure()
     @restore_status_line
     @block
@@ -1002,12 +1002,12 @@ class GuiRecordsMixin:
                     self.find_result_navigation_current = (record, str(result[3]))
                     break
     @restore_status_line
-    @block
     def locate_found_item(self,item):
         self.status(STR('Locating search result...'),do_log=False)
-        record,path_tuple,index = self.found_item_to_data[item]
-
-        self.access_filestructure(record)
+        result_data=self.found_item_to_data.get(item)
+        if result_data is None:
+            return False
+        record,path_tuple,_index = result_data
 
         record_item = self.record_to_item[record]
 
@@ -1018,7 +1018,6 @@ class GuiRecordsMixin:
         self_open_item(current_item)
 
         self_get_child_of_name = self.get_child_of_name
-        #self_tree_update = self.tree.update
 
         for item_name in path_tuple:
             child_item = self_get_child_of_name(record,current_item,item_name)
@@ -1026,21 +1025,19 @@ class GuiRecordsMixin:
             if child_item:
                 current_item = child_item
                 self_open_item(current_item)
-                #self_tree_update()
-                self.tree.update()
+                self.tree.update_idletasks()
             else:
                 self.info_dialog_on_main.show('cannot find item:',item_name)
-                break
+                return False
 
         self.visible_items_update()
 
-        #if self.find_dialog_shown:
-        #    self.tree.selection_set(current_item)
-        #else:
-        #    self.tree.focus(current_item)
-
         self.sel_item = current_item
-        self.select_and_focus(current_item)
+        self.tree_focus(current_item)
+        self.tree_item_focused(current_item,can_move=False)
+        self.tree.see(current_item)
+        self.tree.update_idletasks()
+        return True
     def close_item(self,item=None):
         self.visible_items_uptodate=False
     def open_item_with_update(self,item=None):
@@ -1050,6 +1047,152 @@ class GuiRecordsMixin:
             item=self.tree.focus()
 
         self.wrapped_see(item, True)
+    def _customdata_item_size(self,record,cd_index):
+        sizes=getattr(record,'_customdata_item_sizes',None)
+        if not isinstance(sizes,dict):
+            sizes={}
+            record._customdata_item_sizes=sizes
+        if type(cd_index) is not int or cd_index<0:
+            l_error(f'invalid Custom Data index for size calculation: {cd_index!r}')
+            return -1
+        if cd_index in sizes:
+            return sizes[cd_index]
+        return None
+    def _ensure_customdata_item_size_worker(self):
+        if not hasattr(self,'customdata_item_size_requests'):
+            self.customdata_item_size_requests=Queue()
+            self.customdata_item_size_results=Queue()
+            self.customdata_item_size_pending=set()
+            self.customdata_item_size_poll_after=None
+            self.customdata_item_size_worker_started=False
+        if not self.customdata_item_size_worker_started:
+            self.customdata_item_size_worker_started=True
+            Thread(target=self._customdata_item_size_worker,daemon=True).start()
+    def _customdata_item_size_worker(self):
+        while True:
+            request=self.customdata_item_size_requests.get()
+            result={
+                'key':request['key'],
+                'record':request['record'],
+                'indices':request['indices'],
+                'sizes':{},
+                'error':None,
+            }
+            try:
+                record_path=request['record_path']
+                record_mtime_ns=request['record_mtime_ns']
+                if os_stat(record_path).st_mtime_ns!=record_mtime_ns:
+                    raise RuntimeError('Record changed before Custom Data size calculation.')
+
+                preview_record=request['record_class']()
+                if load_error:=preview_record.load(record_path):
+                    raise RuntimeError(str(load_error))
+                if not preview_record.decompress_customdata():
+                    raise RuntimeError('Cannot load the record Custom Data.')
+
+                for cd_index in request['indices']:
+                    if type(cd_index) is not int or cd_index<0 or cd_index>=len(preview_record.customdata):
+                        raise ValueError(f'invalid Custom Data index: {cd_index!r}')
+                    item=preview_record.customdata[cd_index]
+                    if not isinstance(item,(tuple,list)) or len(item)<3:
+                        raise ValueError(f'invalid Custom Data entry at index {cd_index}.')
+                    result['sizes'][cd_index]=asizeof(item)
+
+                if os_stat(record_path).st_mtime_ns!=record_mtime_ns:
+                    raise RuntimeError('Record changed during Custom Data size calculation.')
+            except Exception as exc:
+                result['error']=str(exc)
+
+            self.customdata_item_size_results.put(result)
+    def _request_customdata_item_sizes(self,record,indices):
+        if not indices:
+            return
+        self._ensure_customdata_item_size_worker()
+        all_indices=set(record.cd_indexes.values())
+        sizes=getattr(record,'_customdata_item_sizes',{})
+        if not isinstance(sizes,dict):
+            sizes={}
+            record._customdata_item_sizes=sizes
+        indices=all_indices.difference(sizes)
+        if not indices:
+            return
+        try:
+            record_mtime_ns=os_stat(record.file_path).st_mtime_ns
+        except OSError as exc:
+            l_error(f'cannot stat record for Custom Data size calculation: {exc}')
+            sizes.update({cd_index:-1 for cd_index in indices})
+            self._update_customdata_item_size_cells(record)
+            return
+
+        key=(record.file_path,record_mtime_ns)
+        if key in self.customdata_item_size_pending:
+            return
+        self.customdata_item_size_pending.add(key)
+        self.customdata_item_size_requests.put({
+            'key':key,
+            'record':record,
+            'record_class':record.__class__,
+            'record_path':record.file_path,
+            'record_mtime_ns':record_mtime_ns,
+            'indices':tuple(sorted(indices)),
+        })
+        if self.customdata_item_size_poll_after is None:
+            self.customdata_item_size_poll_after=self.main.after(
+                40,
+                self._poll_customdata_item_size_results,
+            )
+    def _poll_customdata_item_size_results(self):
+        self.customdata_item_size_poll_after=None
+        while True:
+            try:
+                result=self.customdata_item_size_results.get_nowait()
+            except Empty:
+                break
+            self.customdata_item_size_pending.discard(result['key'])
+            record=result['record']
+            sizes=getattr(record,'_customdata_item_sizes',None)
+            if not isinstance(sizes,dict):
+                sizes={}
+                record._customdata_item_sizes=sizes
+            if result['error']:
+                l_error(f'cannot calculate Custom Data entry sizes: {result["error"]}')
+                sizes.update({cd_index:-1 for cd_index in result['indices']})
+            else:
+                sizes.update(result['sizes'])
+            self._update_customdata_item_size_cells(record)
+
+        if self.customdata_item_size_pending:
+            self.customdata_item_size_poll_after=self.main.after(
+                40,
+                self._poll_customdata_item_size_results,
+            )
+    def _update_customdata_item_size_cells(self,record):
+        tree=self.tree
+        sizes=getattr(record,'_customdata_item_sizes',{})
+        parents=set()
+        for item,data_index in tuple(self.item_to_data_index.items()):
+            if data_index is None or not tree.exists(item):
+                continue
+            try:
+                record_item,_record_name,_subpath_list=self.get_item_record(item)
+                if self.item_to_record.get(record_item) is not record:
+                    continue
+                cd_index=record.cd_indexes.get(data_index)
+                if cd_index not in sizes:
+                    continue
+                values=list(tree.item(item,'values'))
+                size=sizes[cd_index]
+                values[14]=size
+                values[15]=bytes_to_str(size) if size>=0 else '-'
+                tree.item(item,values=tuple(values))
+                parents.add(tree.parent(item))
+            except TclError:
+                continue
+
+        colname=self.column_sort_last_params[0]
+        if self.REAL_SORT_COLUMN.get(colname)=='cd_size':
+            for parent in parents:
+                self.tree_sort_item(parent)
     @restore_status_line
     @block
     def open_item(self,item=None):
@@ -1070,7 +1213,13 @@ class GuiRecordsMixin:
                 colname,sort_index,is_numeric,reverse,group_code,dir_code,non_dir_code = self.column_sort_last_params
                 sort_index_local=sort_index
 
-                sort_val_func = int if is_numeric else lambda x : x
+                def numeric_sort_value(value):
+                    try:
+                        return int(value)
+                    except (TypeError,ValueError):
+                        return 0
+
+                sort_val_func = numeric_sort_value if is_numeric else lambda x : x
 
                 tree.delete(*children)
 
@@ -1096,7 +1245,7 @@ class GuiRecordsMixin:
                     #"fs_names","fs_codes","fs_sizes","fs_times","cd_indexes","fs_parents"
 
                     self.tree.item(item,tags=self.RECORD, image=self.get_record_raw_icon(record))
-                    self.tree_on_select() #tylko dla aktualizacji ikony
+                    self.tree_on_select(can_move=False)
 
                 this_item_index=self_item_to_data_index[item]
 
@@ -1121,6 +1270,7 @@ class GuiRecordsMixin:
 
                 if top_has_files:
                     data_index=self_item_to_data_index[item]
+                    customdata_indices_to_size=set()
 
                     record_fs_names = record.fs_names
                     record_fs_codes = record.fs_codes
@@ -1141,8 +1291,24 @@ class GuiRecordsMixin:
 
                         tags=self_SYMLINK if is_symlink or is_bind else self_FOUND if self.any_valid_find_results and child_index in find_results_indexes else ''
 
+                        cd_index=record.cd_indexes.get(child_index)
+                        cd_size=-1
+                        cd_size_display=''
+                        if cd_index is not None:
+                            cd_size=self._customdata_item_size(record,cd_index)
+                            if cd_size is None:
+                                customdata_indices_to_size.add(cd_index)
+                                cd_size_display='...'
+                            else:
+                                cd_size_display=bytes_to_str(cd_size) if cd_size>=0 else '-'
+
                         #('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
-                        values = (entry_name,'','0',entry_name,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)) if mtime else '',-1,'',kind)
+                        values = (
+                            entry_name,'','0',entry_name,size,bytes_to_str(size),
+                            mtime,
+                            strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)) if mtime else '',
+                            -1,'',kind,-1,'','',cd_size,cd_size_display,-1,'',-1,'',
+                        )
                         sort_index = ( dir_code if is_dir else non_dir_code , sort_val_func(values[sort_index_local]) )
 
                         new_items_values[ ( sort_index,values,entry_name,image,bool(has_files) ) ] = (tags,child_index)
@@ -1155,6 +1321,9 @@ class GuiRecordsMixin:
 
                         if has_files:
                             tree_insert(new_item,'end') #dummy_sub_item
+
+                    if customdata_indices_to_size:
+                        self._request_customdata_item_sizes(record,customdata_indices_to_size)
 
                     tree.set(item,'opened','1')
                 else:
@@ -1186,7 +1355,13 @@ class GuiRecordsMixin:
             self.tree_item_focused(last_group_item)
     def single_group_update_size(self, group):
         sum_size = self.group_to_size_sum[group]
-        self.tree.item(self.group_to_item[group],values=(group,group,0,'',sum_size,bytes_to_str(sum_size),0,'',-1,'',self.GROUP))
+        self.tree.item(
+            self.group_to_item[group],
+            values=(
+                group,group,0,'',sum_size,bytes_to_str(sum_size),0,'',-1,'',
+                self.GROUP,-1,'','',-1,'',-1,'',-1,'',
+            ),
+        )
     def single_group_show(self,group,focus=True):
         self.group_to_size_sum[group]=0
         group_item=self.tree.insert('','end',iid=None,open=False,text=group,image=self.ico_group,tags=self.GROUP)
@@ -1204,10 +1379,32 @@ class GuiRecordsMixin:
         return group_item
     def single_record_show_schedule(self,record,expand_groups=True):
         self.new_created_record=record
+    def record_tree_metadata(self,record):
+        header=record.header
+        record_files_list=librer_core.record_files_list
+        if getattr(self,'record_file_sizes_source',None) is not record_files_list:
+            self.record_file_sizes_source=record_files_list
+            self.record_file_sizes=dict(record_files_list)
+
+        record_size=getattr(header,'record_size',-1)
+        if type(record_size) is not int or record_size<0:
+            record_size=self.record_file_sizes.get(record.file_name,-1)
+        cd_size,cd_refs=record_header_column_totals(header)
+        if cd_refs<0 and record.decompressed_filestructure:
+            cd_refs=len(record.cd_indexes)
+
+        filesystem_items=header.quant_files+header.quant_folders
+        return (
+            record_size,
+            header.scan_path,
+            cd_size,
+            cd_refs,
+            filesystem_items,
+        )
     @block_and_log
     def single_record_show(self,record,batch_mode=False):
         #expand_groups=True
-        size=record.header.sum_size
+        size=record.header.scanned_size
 
         #('data','record','opened','path','size','size_h','ctime','ctime_h','free','free_h','kind')
         free_space=getattr(record.header,'free',-1)
@@ -1216,7 +1413,35 @@ class GuiRecordsMixin:
             free_space_display=''
         else:
             free_space_display=bytes_to_str(free_space)
-        values = (librer_core.get_record_name(record),librer_core.get_record_name(record),0,record.header.scan_path,size,bytes_to_str(size),record.header.creation_time,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(record.header.creation_time)),free_space,free_space_display,self.RECORD)
+        (
+            record_file_size,
+            scan_path,
+            cd_size,
+            cd_refs,
+            filesystem_items,
+        )=self.record_tree_metadata(record)
+        values = (
+            librer_core.get_record_name(record),
+            librer_core.get_record_name(record),
+            0,
+            record.header.scan_path,
+            size,
+            bytes_to_str(size),
+            record.header.creation_time,
+            strftime('%Y/%m/%d %H:%M:%S',localtime_catched(record.header.creation_time)),
+            free_space,
+            free_space_display,
+            self.RECORD,
+            record_file_size,
+            bytes_to_str(record_file_size) if record_file_size>=0 else '-',
+            scan_path,
+            cd_size,
+            bytes_to_str(cd_size) if cd_size>=0 else '-',
+            cd_refs,
+            fnumber(cd_refs) if cd_refs>=0 else '-',
+            filesystem_items,
+            fnumber(filesystem_items),
+        )
 
         try:
             group = librer_core.get_record_group(record)
@@ -1275,12 +1500,12 @@ class GuiRecordsMixin:
         self.scan_path_2_records=defaultdict(set)
 
         for record_temp in librer_core.records:
-            sum_size+=record_temp.header.sum_size
+            sum_size+=record_temp.header.scanned_size
             quant_files+=record_temp.header.quant_files
 
             self.scan_path_2_records[record_temp.header.scan_path].add(record_temp)
 
-        self.widget_tooltip(self.status_records_all,STR('Records in repository  ') + f': {records_len}\n' + STR('Sum data size         ') + f': {bytes_to_str(sum_size)}\n' + STR('Sum files quantity    ') + f': {fnumber(quant_files)}\n\n' + STR('Click to unload (free memory) data of selected record\nDouble click to unload data of all records.'),False)
+        self.widget_tooltip(self.status_records_all,STR('Records in repository  ') + f': {records_len}\n' + STR('Scanned data size      ') + f': {bytes_to_str(sum_size)}\n' + STR('Sum files quantity    ') + f': {fnumber(quant_files)}\n\n' + STR('Click to unload (free memory) data of selected record\nDouble click to unload data of all records.'),False)
 
         self.status_records_all_configure(STR('Records') + f':{records_len}')
     def system_wrapper(self,to_open):
@@ -1357,32 +1582,26 @@ class GuiRecordsMixin:
         if not (item:=self.results_tree.focus()) or item not in self.found_item_to_data:
             return
 
-        record,subpath_list,index = self.found_item_to_data[item]
+        self.activate_search_result(item)
+        return 'break'
+    def activate_search_result(self,item):
+        result_data=self.found_item_to_data.get(item)
+        if result_data is None:
+            return False
 
-        self.locate_found_item(item)
+        record,subpath_list,_index = result_data
+        if not self.locate_found_item(item):
+            return False
 
         self.current_record=record
         self.set_find_result_record_index()
         self.set_find_result_indexes(subpath_list)
-
         self.find_results_close()
-        return 'break'
+        return True
     def double_left_button_results_tree(self,event):
         if self.results_tree.identify("region", event.x, event.y) != 'heading':
             if item:=self.results_tree.identify('item',event.x,event.y):
-                try:
-                    record,subpath_list,index = self.found_item_to_data[item]
-
-                    self.locate_found_item(item)
-
-                    self.current_record=record
-                    self.set_find_result_record_index()
-                    self.set_find_result_indexes(subpath_list)
-
-                    self.find_results_close()
-                except:
-                    #rekord nie zamyka
-                    pass
+                self.activate_search_result(item)
     def double_left_button(self,event):
         if not self.block_processing_stack:
             tree=event.widget
@@ -1400,15 +1619,39 @@ class GuiRecordsMixin:
             return self.text_custom_data_dialog.widget.state()!='withdrawn'
         except TclError:
             return False
-    def _set_custom_data_preview_content(self,title,message,uplabel_text=''):
+    def _set_custom_data_preview_content(self,title,message):
         dialog=self.text_custom_data_dialog
         try:
             if dialog.widget.state()=='withdrawn':
-                dialog.show(title,message,uplabel_text,wait=False)
+                dialog.show(title,message,wait=False)
             else:
-                dialog.set_content(title,message,uplabel_text)
+                dialog.set_content(title,message)
         except TclError as exc:
             l_error(f'cannot update Custom Data preview: {exc}')
+    def _set_custom_data_source_info(self,message):
+        self.custom_data_source_info_text=message
+        if self.text_custom_data_dialog_created:
+            self.text_custom_data_dialog.source_info_button.configure(
+                state='normal' if message else 'disabled',
+            )
+        if self.custom_data_source_info_dialog_created:
+            dialog=self.custom_data_source_info_dialog
+            try:
+                if dialog.widget.state()!='withdrawn':
+                    if message:
+                        dialog.label.configure(text=message)
+                    else:
+                        dialog.hide()
+            except TclError as exc:
+                l_error(f'cannot update Custom Data source information: {exc}')
+    def show_custom_data_source_info(self):
+        if not self.custom_data_source_info_text:
+            return False
+        self.get_custom_data_source_info_dialog().show(
+            STR('Custom Data source information'),
+            self.custom_data_source_info_text,
+        )
+        return True
     def _ensure_custom_data_preview_worker(self):
         if not hasattr(self,'custom_data_preview_requests'):
             self.custom_data_preview_requests=Queue(maxsize=1)
@@ -1543,18 +1786,21 @@ class GuiRecordsMixin:
     def _display_custom_data_preview_result(self,result):
         kind=result['kind']
         if kind=='none':
+            self._set_custom_data_source_info('')
             self._set_custom_data_preview_content(
                 STR('Custom Data'),
                 STR('No Custom data.'),
             )
             return
         if kind=='empty':
+            self._set_custom_data_source_info('')
             self._set_custom_data_preview_content(
                 STR('Custom Data'),
                 STR('Custom Data is empty'),
             )
             return
         if kind=='error':
+            self._set_custom_data_source_info('')
             self._set_custom_data_preview_content(
                 STR('Custom Data Info Error'),
                 result['message'],
@@ -1564,7 +1810,7 @@ class GuiRecordsMixin:
         file_path=result['file_path']
         command_info=STR('Imported custom data')
         shell_info=STR('No')
-        timeout_info=''
+        timeout=0
         cde_list=result['cde_list']
         rule_nr=result['rule_nr']
         if isinstance(rule_nr,int) and 0<=rule_nr<len(cde_list):
@@ -1580,19 +1826,25 @@ class GuiRecordsMixin:
                     shell,
                 )
                 shell_info=(STR('No'),STR('Yes'))[bool(shell)]
-                timeout_info=f'\ntimeout:{timeout}' if timeout else ''
             except (AttributeError,IndexError,TypeError,ValueError):
                 command_info=STR('Imported custom data')
                 shell_info=STR('No')
-                timeout_info=''
 
         cd_text=result['text']
+        source_info=[
+            f'{STR("Command")}: {command_info}',
+            f'{STR("Shell")}: {shell_info}',
+        ]
+        if timeout:
+            source_info.append(f'{STR("Timeout")}: {timeout}')
+        source_info.extend((
+            f'{STR("Return code")}: {result["returncode"]}',
+            f'{STR("Size")}: {bytes_to_str(asizeof(cd_text))}',
+        ))
+        self._set_custom_data_source_info('\n'.join(source_info))
         self._set_custom_data_preview_content(
             STR('Custom Data of') + f': {file_path}',
             cd_text,
-            f'{command_info}\n\nshell:{shell_info}{timeout_info}'
-            f'\nreturncode:{result["returncode"]}'
-            f'\nsize:{bytes_to_str(asizeof(cd_text))}',
         )
     def _request_custom_data_preview(self,item,open_dialog=False):
         if open_dialog:
@@ -1607,6 +1859,7 @@ class GuiRecordsMixin:
         )+1
         request_id=self.custom_data_preview_request_id
         self.custom_data_preview_pending=False
+        self._set_custom_data_source_info('')
 
         if hasattr(self,'custom_data_preview_requests'):
             try:
