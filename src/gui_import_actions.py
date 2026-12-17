@@ -25,7 +25,6 @@
 ####################################################################################
 
 """GuiImportActions methods extracted from librer.py."""
-from queue import Empty, Queue
 
 from librer import *
 from gui_decorators import block, block_and_log, key_press_guard, logwrapper, restore_status_line
@@ -87,6 +86,334 @@ class GuiImportActionsMixin:
         message=self.format_import_progress_message(message)
         self.status(message)
         self.main.update_idletasks()
+
+    def update_foreign_import_compression_labels(self,dialog,message):
+        compression_message=message
+        message_lines=message.splitlines()
+        record_prefix=''
+        if message_lines:
+            prefix,separator,action=message_lines[0].rpartition(': ')
+            if separator and action.startswith(('Serializing ','Compressing ')):
+                record_prefix=f'{prefix}: '
+                compression_message='\n'.join((action,*message_lines[1:]))
+
+        formatted=self.format_progress_message(compression_message)
+        lines=formatted.splitlines()
+        stage_name=record_prefix+(lines[0] if lines else '')
+        if compression_message.startswith('Serializing '):
+            if not getattr(dialog,'import_compression_indeterminate',False):
+                dialog.progr3.configure(mode='indeterminate')
+                dialog.progr3.start(10)
+                dialog.import_compression_indeterminate=True
+            dialog.update_lab_text(0,stage_name)
+            dialog.update_lab_text(1,'')
+            dialog.lab_r3.configure(text='')
+            return formatted
+
+        if getattr(dialog,'import_compression_indeterminate',False):
+            dialog.progr3.stop()
+            dialog.progr3.configure(mode='determinate')
+            dialog.import_compression_indeterminate=False
+
+        numbers=''
+        percentage=''
+        if len(lines)>1:
+            progress_line=lines[1]
+            numbers,separator,percent_value=progress_line.rpartition(' (')
+            if separator and percent_value.endswith(')'):
+                percentage=percent_value[:-1]
+            else:
+                numbers=progress_line
+        dialog.update_lab_text(0,stage_name)
+        dialog.update_lab_text(1,numbers)
+        dialog.update_lab_text(3,'')
+        dialog.update_lab_text(4,'')
+        try:
+            percent=float(percentage.rstrip('%')) if percentage else 0
+        except ValueError:
+            percent=0
+        percent=max(0,min(100,percent))
+        dialog.progr3var.set(percent)
+        dialog.lab_r3.configure(text=f'{percent:.2f}%' if percentage else '')
+        return formatted
+
+    @restore_status_line
+    @block
+    def record_import_foreign(self,command,import_filenames,default_label,title=None):
+        """Run a foreign import in the record subprocess with GUI progress/abort."""
+        if not import_filenames:
+            return
+        self.last_dir=dirname(import_filenames[0])
+
+        choice_dialog=self.get_foreign_import_dialog()
+        choice_dialog.show(
+            title or STR('Import from external formats'),
+            STR('Choose how to import the selected file(s):'),
+            initial_name=default_label,
+            compression=self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL),
+            default_separate=(command=='import-vvv'),
+            empty_name_message=STR('Enter a record name.'),
+        )
+        if not choice_dialog.res_bool:
+            return
+
+        separate=choice_dialog.res_separate
+        label=choice_dialog.res_name
+        compression_level=choice_dialog.res_compression
+        self.record_import_subprocess_job(
+            {
+                'operation':'foreign',
+                'command':command,
+                'files':list(import_filenames),
+                'separate':separate,
+                'label':label,
+                'compression':compression_level,
+                'output_dir':librer_core.db_dir,
+            },
+            title or STR('Importing records'),
+        )
+
+    def record_import_subprocess_job(self,config,title):
+        imported_records=[]
+        import_state={'error':None,'aborted':False}
+
+        def collect_record(record):
+            imported_records.append(record)
+
+        def run_import():
+            try:
+                librer_core.run_import_subprocess(
+                    self.temp_dir,collect_record,config,
+                )
+            except Exception as error:
+                import_state['error']=str(error)
+                l_error('record import failed: %s',error)
+                l_error(''.join(format_stack()))
+            finally:
+                import_state['error']=import_state['error'] or librer_core.import_error
+                import_state['aborted']=(
+                    import_state['aborted']
+                    or librer_core.abort_action
+                    or librer_core.import_aborted
+                )
+
+        librer_core.abort_action=False
+        import_thread=Thread(target=run_import,daemon=True)
+
+        dialog=self.get_foreign_import_progress_dialog()
+        dialog.abort_button.configure(command=self.progress_dialog_abort,state='normal')
+        dialog.command_on_close=self.progress_dialog_abort
+        dialog.progr1var.set(0)
+        dialog.progr2var.set(0)
+        dialog.progr3var.set(0)
+        dialog.progr2.stop()
+        dialog.progr2.configure(mode='determinate')
+        dialog.progr3.stop()
+        dialog.progr3.configure(mode='determinate')
+        dialog.import_compression_indeterminate=False
+        dialog.lab_r1.configure(text='')
+        dialog.lab_r2.configure(text='')
+        dialog.lab_r3.configure(text='')
+        dialog.lab_l1.configure(text=STR('Records:'))
+        dialog.lab_l2.configure(text='')
+        dialog.lab_l3.configure(text=STR('Compression:'))
+
+        def set_progress_row_visible(row,visible):
+            widgets={
+                1:(dialog.progr2,dialog.lab_l2,dialog.lab_r2),
+                2:(dialog.progr3,dialog.lab_l3,dialog.lab_r3),
+            }[row]
+            for widget in widgets:
+                if visible:
+                    widget.grid()
+                else:
+                    widget.grid_remove()
+
+        set_progress_row_visible(1,False)
+        set_progress_row_visible(2,False)
+        for label_index in range(5):
+            dialog.update_lab_text(label_index,'')
+        dialog.show(title or STR('Importing records'))
+        self.status(title or STR('Importing records'))
+        import_thread.start()
+
+        wait_var=BooleanVar(value=False)
+        prev_stage=-1
+
+        try:
+            while import_thread.is_alive():
+                if self.action_abort:
+                    librer_core.abort()
+                    self.action_abort=False
+
+                stage=librer_core.stage
+                if prev_stage!=stage:
+                    prev_stage=stage
+                    dialog.progr1var.set(0)
+                    dialog.progr2var.set(0)
+                    dialog.progr3var.set(0)
+                    dialog.lab_r1.configure(text='')
+                    dialog.lab_r2.configure(text='')
+                    dialog.lab_r3.configure(text='')
+                    dialog.lab_l2.configure(text='')
+                    if getattr(dialog,'import_compression_indeterminate',False):
+                        dialog.progr3.stop()
+                        dialog.import_compression_indeterminate=False
+                    dialog.progr2.configure(mode='determinate')
+                    dialog.progr3.configure(mode='determinate')
+                    set_progress_row_visible(1,False)
+                    set_progress_row_visible(2,False)
+                    dialog.update_lab_text(0,'')
+                    dialog.update_lab_text(1,'')
+                    dialog.update_lab_text(3,'')
+                    dialog.update_lab_text(4,'')
+                    stage_title={
+                        0:STR('Importing records (parsing)'),
+                        1:STR('Importing records (building)'),
+                        4:STR('Importing records (compression)'),
+                        5:STR('Finishing import'),
+                    }.get(stage)
+                    if stage_title:
+                        dialog.widget.title(stage_title)
+                        self.status(stage_title,do_log=False)
+
+                record_count=getattr(librer_core,'import_record_count',0)
+                message=getattr(librer_core,'stdout_info_line_current','')
+                if stage==0:
+                    parse_current=getattr(librer_core,'import_parse_current_bytes',0)
+                    parse_total=getattr(librer_core,'import_parse_total_bytes',0)
+                    file_index=getattr(librer_core,'import_parse_file_index',0)
+                    file_count=getattr(librer_core,'import_parse_file_count',0)
+                    dialog.lab_l1.configure(text=STR('Files:'))
+                    if file_count:
+                        file_percent=(
+                            100*parse_current/parse_total if parse_total else 0
+                        )
+                        file_percent=max(0,min(100,file_percent))
+                        overall_percent=100*(
+                            (max(0,file_index-1)+file_percent/100)/file_count
+                        )
+                        dialog.progr1var.set(overall_percent)
+                        dialog.lab_r1.configure(text=f'{file_index} / {file_count}')
+                        dialog.progr2var.set(file_percent)
+                        parse_file=getattr(librer_core,'import_parse_file_name','')
+                        parse_file=basename(parse_file) if parse_file else ''
+                        dialog.lab_l2.configure(
+                            text=(parse_file[:20]+':') if parse_file else STR('Current file:')
+                        )
+                        dialog.lab_r2.configure(text=f'{file_percent:.1f}%')
+                        dialog.update_lab_text(
+                            1,
+                            f'{bytes_to_str(parse_current)} / {bytes_to_str(parse_total)}',
+                        )
+                        set_progress_row_visible(1,True)
+                    else:
+                        dialog.progr1var.set(0)
+                        dialog.lab_r1.configure(text='')
+                        set_progress_row_visible(1,False)
+                    dialog.progr3var.set(0)
+                    dialog.lab_r3.configure(text='')
+                    set_progress_row_visible(2,False)
+                    display=self.format_import_progress_message(message)
+                    dialog.update_lab_text(0,display)
+                    self.status(f'{STR("Importing records (parsing)")}: {display}',do_log=False)
+                else:
+                    expected_records=getattr(
+                        librer_core,'import_records_expected',None,
+                    )
+                    dialog.lab_l1.configure(text=STR('Records:'))
+                    if expected_records is not None:
+                        if expected_records:
+                            dialog.progr1var.set(
+                                100*min(record_count,expected_records)/expected_records
+                            )
+                        else:
+                            dialog.progr1var.set(0)
+                        dialog.lab_r1.configure(
+                            text=f'{fnumber(record_count)} / {fnumber(expected_records)}'
+                        )
+                    else:
+                        dialog.progr1var.set(0)
+                        dialog.lab_r1.configure(text=f'{fnumber(record_count)} / ?')
+                    first_message_line=message.splitlines()[0] if message else ''
+                    compression_action=first_message_line.rsplit(': ',1)[-1]
+                    is_compression_progress=(
+                        stage==4
+                        or compression_action.startswith(('Serializing ','Compressing '))
+                    )
+                    if is_compression_progress and message:
+                        set_progress_row_visible(2,True)
+                        self.update_foreign_import_compression_labels(dialog,message)
+                        self.status(
+                            f'{STR("Importing records (compression)")} — {self.format_import_progress_message(message)}',
+                            do_log=False,
+                        )
+                    else:
+                        if getattr(dialog,'import_compression_indeterminate',False):
+                            dialog.progr3.stop()
+                            dialog.import_compression_indeterminate=False
+                        dialog.progr3.configure(mode='determinate')
+                        dialog.progr3var.set(0)
+                        dialog.lab_r3.configure(text='')
+                        set_progress_row_visible(2,False)
+                        display=self.format_import_progress_message(message)
+                        dialog.update_lab_text(0,display)
+                        self.status(f'{STR("Importing records")}: {display}',do_log=False)
+
+                dialog.update_lab_image(2,self.get_hg_ico())
+                self.main.after(25,lambda : wait_var.set(not wait_var.get()))
+                self.main.wait_variable(wait_var)
+        finally:
+            if import_thread.is_alive():
+                librer_core.abort()
+            import_thread.join()
+            import_state['error']=import_state['error'] or librer_core.import_error
+            import_state['aborted']=(
+                import_state['aborted']
+                or librer_core.abort_action
+                or librer_core.import_aborted
+            )
+            librer_core.abort_action=False
+            if getattr(dialog,'import_compression_indeterminate',False):
+                dialog.progr3.stop()
+                dialog.import_compression_indeterminate=False
+            dialog.progr2.configure(mode='determinate')
+            dialog.progr3.configure(mode='determinate')
+            dialog.hide(True)
+            dialog.command_on_close=self.progress_dialog_abort
+
+        if imported_records:
+            for imported_record in imported_records:
+                self.single_record_show(imported_record,True)
+            imported_groups=set()
+            for imported_record in imported_records:
+                imported_group=librer_core.get_record_group(imported_record)
+                imported_groups.add(imported_group)
+                group_item=self.group_to_item.get(imported_group)
+                if group_item:
+                    self.tree.item(group_item,open=True)
+            for imported_group in imported_groups:
+                if imported_group in self.group_to_size_sum:
+                    self.single_group_update_size(imported_group)
+
+        self.find_clear()
+        self.column_sort(self.tree)
+        if imported_records:
+            self.update_records_stats()
+            last_record=imported_records[-1]
+            last_item=self.record_to_item.get(last_record)
+            if last_item:
+                self.tree.focus(last_item)
+                self.wrapped_see(last_item)
+                self.tree_on_select()
+            self.main_update()
+
+        if import_state['error']:
+            self.info_dialog_on_main.show(STR('Import failed'),import_state['error'])
+        elif import_state['aborted']:
+            self.status(STR('Aborted'))
+        else:
+            self.status(STR('Import completed successfully.'))
 
     def show_older_format_notice(self, message):
         dialog = self.get_info_dialog_on_main()
@@ -187,10 +514,6 @@ class GuiImportActionsMixin:
                 else:
                     self.find_clear()
                     self.info_dialog_on_main.show(STR('Repacking finished.'),STR('Check repacked record\nDelete original record manually if you want.'))
-    def vvv_import(self,pathcatname):
-        return librer_core.parse_vvv_file(pathcatname)
-    def caf_import(self,pathcatname):
-        return librer_core.parse_cathy_file(pathcatname)
     @restore_status_line
     @block
     def record_import_vvv(self):
@@ -207,36 +530,8 @@ class GuiImportActionsMixin:
 
         if import_filenames := askopenfilenames(initialdir=self.last_dir,parent = self.main,title=STR('Choose "VVV" exported data file') + postfix, filetypes=[(STR("CSV Files"),"*.csv"),(STR("All Files"),"*")]):
             self.last_dir = dirname(import_filenames[0])
-
-            postfix=0
-
-            for filename in import_filenames:
-                self.status(f'{STR("Parsing VVV data...")} {basename(filename)}',do_log=False)
-                data = self.vvv_import(filename)
-
-                compression_level=self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
-                info=f'Imported from VVV CSV: {filename}'
-                #\n----------------+------------------------------------------------------------------------------------------------\n  creation time : {m_timeStr}\n  device        : {m_strDevice}\n  volume        : {m_strVolume}\n  alias         : {m_strAlias}\n  serial number : {m_dwSerialNumber}\n  comment       : {m_strComment}\n  free size     : {m_fFreeSize}\n  archive       : {m_sArchive}\n----------------+------------------------------------------------------------------------------------------------'
-
-                label=path_splitext(basename(filename))[0]
-
-                for volumename,volumeset in data.items():
-                    try:
-                        sub_res = librer_core.import_records_vvv(compression_level,postfix,label,volumename,volumeset,info,self.single_record_show,group,progress_callback=self.show_import_compression_progress)
-                    except Exception as e1x:
-                        print('e1x:',e1x)
-
-                postfix+=1
-    def caf_import_thread(self,import_filenames,res_dict):
-        known_volumes=set()
-        i=0
-        for filename in import_filenames:
-            res_dict[filename] = m_sVersion, m_timeDate, m_strDevice, m_strVolume, m_strAlias, m_dwSerialNumber, m_strComment, m_fFreeSize, m_sArchive, caf_names_dict = self.caf_import(filename)
-            known_volumes.add(m_strVolume)
-            self.cathy_import_known_disk_names_len=len(known_volumes)
-            #self.cathy_import_files_counter=i
-            #self.cathy_import_space
-            i+=1
+            default_label = path_splitext(basename(import_filenames[0]))[0] if len(import_filenames)==1 else 'vvv-imported'
+            self.record_import_foreign('import-vvv', import_filenames, default_label, STR('Import VVV CSV data'))
     def cathy_import_to_local(self):
         self.cathy_import_dialog_do_it=True
         self.cathy_import_dialog.hide(True)
@@ -244,12 +539,6 @@ class GuiImportActionsMixin:
     @block
     def record_import_caf(self):
         initialdir = self.last_dir if self.last_dir else self.cwd
-
-        def get_nice_table(rows, sep="   "):
-            rows = [[str(c) for c in row] for row in rows]
-            widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-
-            return [sep.join(cell.ljust(widths[i]) for i,cell in enumerate(row)) for row in rows]
 
         group = None
         if self.current_group:
@@ -262,115 +551,8 @@ class GuiImportActionsMixin:
 
         if import_filenames := askopenfilenames(initialdir=self.last_dir,parent = self.main,title=STR('Choose "Cathy" data file') + postfix, defaultextension=".caf",filetypes=[(STR("Cathy Files"),"*.caf"),(STR("All Files"),"*")]):
             self.last_dir = dirname(import_filenames[0])
-            self.main.update()
-            ###########################
-
-            res_dict={}
-
-            self.status(STR('Parsing Cathy files...'),do_log=False)
-            self.cathy_import_known_disk_names_len=0
-            cathy_import_thread=Thread(target=lambda : self.caf_import_thread(import_filenames,res_dict) ,daemon=True)
-            cathy_import_thread_is_alive = cathy_import_thread.is_alive
-            cathy_import_thread.start()
-
-            dialog = self.get_progress_dialog_on_main()
-            dialog.show(STR('Parsing file(s)'))
-            dialog_update_lab_text = dialog.update_lab_text
-
-            dialog_update_lab_text(2,'')
-
-            wait_var=BooleanVar()
-            wait_var_set = wait_var.set
-            wait_var_set(False)
-            wait_var_get = wait_var.get
-
-            self_main_after = self.main.after
-            self_main_wait_variable = self.main.wait_variable
-
-            while cathy_import_thread_is_alive():
-                known_volumes=self.cathy_import_known_disk_names_len
-                dialog_update_lab_text(0,f'files:{fnumber(known_volumes).rjust(14)}')
-                self.status(f'{STR("Parsing Cathy files...")} {fnumber(known_volumes)} {STR("volumes")}',do_log=False)
-                #dialog_update_lab_text(1,f'files:{fnumber(self.cathy_import_files_counter).rjust(14)}' )
-                #dialog_update_lab_text(2,f'space:{bytes_to_str(self.cathy_import_space).rjust(14)}')
-
-                self_main_after(10,lambda : wait_var_set(not wait_var_get()))
-                self_main_wait_variable(wait_var)
-                #dialog_area_main_update()
-
-            cathy_import_thread.join()
-            dialog.hide(True)
-
-            if not res_dict:
-                self.info_dialog_on_main.show(STR('Cathy Import failed'),STR("No files / No folders"))
-                return
-
-            dialog = self.get_cathy_import_dialog()
-            default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
-            self.cathy_import_compr_var.set(default_compression)
-            self.cathy_import_compr_var_int.set(default_compression)
-
-            if len(import_filenames)>1:
-                self.cathy_import_label_var.set('cathy-imported-multiple-files')
-            else:
-                self.cathy_import_label_var.set(f'cathy-imported-{Path(import_filenames[0]).stem}')
-
-            #self.cathy_import_brief_label.configure(text=f'GATHERED DATA:\ndisks   : {fnumber(quant_disks).rjust(14)}\nfiles   : {fnumber(quant_files).rjust(14)}\nspace   : {bytes_to_str(librer_core.cathy_import_space).rjust(14)}')
-            #\nfolders : {fnumber(quant_folders)}
-
-            dialog.show()
-
-            compression_level = self.cathy_import_compr_var.get()
-
-            if self.cathy_import_dialog_do_it:
-                postfix=0
-
-                if self.cathy_import_separate.get():
-
-                    for filename,(m_sVersion, m_timeDate, m_strDevice, m_strVolume, m_strAlias, m_dwSerialNumber, m_strComment, m_fFreeSize, m_sArchive, caf_names_dict) in res_dict.items():
-
-                        m_timeStr = strftime('%Y/%m/%d %H:%M:%S',localtime_catched(m_timeDate))
-
-                        caf_info=f'Imported from "Cathy" database: {filename}\n----------------+------------------------------------------------------------------------------------------------\n  version       : {m_sVersion}\n  creation time : {m_timeStr}\n  device        : {m_strDevice}\n  volume        : {m_strVolume}\n  alias         : {m_strAlias}\n  serial number : {m_dwSerialNumber}\n  comment       : {m_strComment}\n  free size     : {m_fFreeSize}\n  archive       : {m_sArchive}\n----------------+------------------------------------------------------------------------------------------------'
-
-                        filenames_set={elem[2] for dir_elems in caf_names_dict.values() for elem in dir_elems}
-
-                        label=path_splitext(basename(filename))[0]
-
-                        postfix_str = ('00' + str(postfix))[-3:]
-                        sub_res = librer_core.import_records_caf_do(compression_level,postfix_str,label,caf_names_dict,self.single_record_show,filenames_set,caf_info,group,progress_callback=self.show_import_compression_progress)
-                        postfix+=1
-
-                    self.find_clear()
-                    self.column_sort(self.tree)
-                    self.status('Cathy Import completed successfully.')
-
-                else:
-                    label = self.cathy_import_label_var.get()
-                    self.status(f'importing {label} ... ')
-
-                    filenames_set_multi=set()
-                    caf_names_dict_dict={}
-
-                    caf_info=[["Volume","Alias","Date","Device","Ser.Num.","Comment"]]
-
-                    for filename,(m_sVersion, m_timeDate, m_strDevice, m_strVolume, m_strAlias, m_dwSerialNumber, m_strComment, m_fFreeSize, m_sArchive, caf_names_dict) in res_dict.items():
-                        filenames_set={elem[2] for dir_elems in caf_names_dict.values() for elem in dir_elems}
-
-                        info=','.join([section for section in (m_strDevice,m_strComment) if section])
-                        semi_foolder_name=m_strVolume
-                        if info:
-                            semi_foolder_name+=" (" + info + ")"
-
-                        caf_names_dict_dict[semi_foolder_name]=(caf_names_dict,m_sVersion, m_timeDate, m_strDevice, m_strVolume, m_strAlias, m_dwSerialNumber, m_strComment, m_fFreeSize, m_sArchive)
-
-                        filenames_set_multi.add(semi_foolder_name)
-                        filenames_set_multi.update(filenames_set)
-                        caf_info.append( [m_strVolume,m_strAlias,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(m_timeDate)),m_strDevice,m_dwSerialNumber,m_strComment] )
-
-                    caf_info_str_main=get_nice_table(caf_info)
-                    caf_info_str="================ Multiple Cathy database import ================\n" + caf_info_str_main[0] + "\n\n" + '\n'.join(caf_info_str_main[1:])
-                    sub_res = librer_core.import_records_caf_do_multi(compression_level,label,caf_names_dict_dict,self.single_record_show,filenames_set_multi,caf_info_str,group,progress_callback=self.show_import_compression_progress)
+            default_label = path_splitext(basename(import_filenames[0]))[0] if len(import_filenames)==1 else 'cathy-imported'
+            self.record_import_foreign('import-cathy', import_filenames, default_label, STR('Import Cathy database'))
     def wii_import_to_local(self):
         self.wii_import_dialog_do_it=True
         self.wii_import_dialog.hide(True)
@@ -378,8 +560,7 @@ class GuiImportActionsMixin:
     @block
     def record_import_wii(self):
         initialdir = self.last_dir if self.last_dir else self.cwd
-        self.wii_import_dialog_do_it= False
-
+        
         group = None
         if self.current_group:
             group = self.current_group
@@ -390,118 +571,12 @@ class GuiImportActionsMixin:
         postfix = f' to group:{group}' if group else ''
 
         if import_filenames := askopenfilenames(initialdir=self.last_dir,parent = self.main,title=STR('Choose "Where Is It?" Report xml files to import') + postfix, defaultextension=".xml",filetypes=[(STR("XML Files"),"*.xml"),(STR("All Files"),"*")]):
-            self.status(STR('Parsing WII files ... '))
-            self.main.update()
-            dialog = self.get_progress_dialog_on_main()
-
             self.last_dir = dirname(import_filenames[0])
-
-            res_list = [None]
-            #self.abort_list = [False]
-            wii_import_thread=Thread(target=lambda : librer_core.import_records_wii_scan(import_filenames,res_list) ,daemon=True)
-            wii_import_thread_is_alive = wii_import_thread.is_alive
-            wii_import_thread.start()
-
-            wait_var=BooleanVar()
-            wait_var_set = wait_var.set
-            wait_var_set(False)
-            wait_var_get = wait_var.get
-
-            dialog.show(STR('Parsing file(s)'))
-
-            self_main_after = self.main.after
-            self_main_wait_variable = self.main.wait_variable
-
-            dialog_update_lab_text = dialog.update_lab_text
-            #dialog_area_main_update = dialog.area_main.update
-
-            while wii_import_thread_is_alive():
-                dialog_update_lab_text(0,f'disks:{fnumber(librer_core.wii_import_known_disk_names_len).rjust(14)}')
-                dialog_update_lab_text(1,f'files:{fnumber(librer_core.wii_import_files_counter).rjust(14)}' )
-                dialog_update_lab_text(2,f'folders:{fnumber(librer_core.wii_import_folders_counter).rjust(14)}' )
-                dialog_update_lab_text(3,f'space:{bytes_to_str(librer_core.wii_import_space).rjust(14)}')
-                self.status(f'{STR("Parsing WII files ... ")} {fnumber(librer_core.wii_import_files_counter)} {STR("files")}',do_log=False)
-
-                self_main_after(10,lambda : wait_var_set(not wait_var_get()))
-                self_main_wait_variable(wait_var)
-                #dialog_area_main_update()
-
-            wii_import_thread.join()
-
-            dialog.hide(True)
-
-            if len(res_list[0])!=11:
-                self.info_dialog_on_main.show(STR('Where Is It? Import failed'),str(res_list[0][1]))
-                return
-
-            quant_disks,quant_files,quant_folders,filenames_set,filenames_set_per_disk,wii_path_tuple_to_data,wii_path_tuple_to_data_per_disk,wii_paths_dict,wii_paths_dict_per_disk,cd_set,cd_set_per_disk = res_list[0]
-
-            if quant_disks==0 or (quant_files==0 and quant_folders==0):
-                self.info_dialog_on_main.show(STR('Where Is It? Import failed'),STR("No files / No folders"))
-            else:
-                ###########################
-                dialog = self.get_wii_import_dialog()
-                default_compression = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
-                self.wii_import_compr_var.set(default_compression)
-                self.wii_import_compr_var_int.set(default_compression)
-
-                if len(import_filenames)>1:
-                    self.wii_import_label_var.set('WII-imported-multiple-files')
-                else:
-                    self.wii_import_label_var.set(f'WII-imported-{Path(import_filenames[0]).stem}')
-
-                self.wii_import_brief_label.configure(text=f'GATHERED DATA:\n\ndisks   : {fnumber(quant_disks).rjust(14)}\nfiles   : {fnumber(quant_files).rjust(14)}\nfiles   : {fnumber(quant_folders).rjust(14)}\nspace   : {bytes_to_str(librer_core.wii_import_space).rjust(14)}')
-                #\nfolders : {fnumber(quant_folders)}
-
-                dialog.show()
-
-                compression_level = self.wii_import_compr_var.get()
-
-                if self.wii_import_dialog_do_it:
-                    postfix=0
-
-                    if self.wii_import_separate.get():
-                        res= []
-
-                        for disk_name,wii_path_tuple_to_data_curr in wii_path_tuple_to_data_per_disk.items():
-                            self.status(f'importing {disk_name} ... ')
-
-                            label = disk_name
-                            postfix_str = ('00' + str(postfix))[-3:]
-
-                            sub_res = librer_core.import_records_wii_do(compression_level,postfix_str,label,quant_files,quant_folders,filenames_set_per_disk[disk_name],wii_path_tuple_to_data_curr,wii_paths_dict_per_disk[disk_name],cd_set_per_disk[disk_name],self.single_record_show,group,progress_callback=self.show_import_compression_progress)
-                            postfix+=1
-                            if sub_res:
-                                res.append(sub_res)
-
-                        if res:
-                            self.info_dialog_on_main.show(STR('Where Is It? Import failed'),'\n'.join(res))
-                        else:
-                            ###########################
-                            #self.info_dialog_on_main.show('Where Is It? Import','Successful.')
-                            self.find_clear()
-                            self.column_sort(self.tree)
-                            self.status('Where Is It? Import completed successfully.')
-
-                    else:
-                        label = self.wii_import_label_var.get()
-                        self.status(f'importing {label} ... ')
-
-                        res = librer_core.import_records_wii_do(compression_level,postfix,label,quant_files,quant_folders,filenames_set,wii_path_tuple_to_data,wii_paths_dict,cd_set,self.single_record_show,group,progress_callback=self.show_import_compression_progress)
-
-                        if res:
-                            self.info_dialog_on_main.show(STR('Where Is It? Import failed'),res)
-                        else:
-                            ###########################
-                            #self.info_dialog_on_main.show('Where Is It? Import','Successful.')
-                            self.find_clear()
-                            self.column_sort(self.tree)
-                            self.status('Where Is It? Import completed successfully.')
+            default_label = path_splitext(basename(import_filenames[0]))[0] if len(import_filenames)==1 else 'WII-imported'
+            self.record_import_foreign('import-wii', import_filenames, default_label, STR('Import Where Is It? data'))
     @restore_status_line
     @block
     def record_import(self):
-        #initialdir = self.last_dir if self.last_dir else self.cwd
-
         group = None
         if self.current_group:
             group = self.current_group
@@ -523,111 +598,16 @@ class GuiImportActionsMixin:
             ],
         ):
             self.last_dir = dirname(import_filenames[0])
-            compression_level = self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)
-            progress_events = Queue()
-            import_result = {'error': None, 'aborted': False}
-            imported_records = []
-
-            def update_import_progress(current, total, record_name, stage):
-                progress_events.put(('progress', (current, total, record_name, stage)))
-
-            def queue_imported_record(record):
-                progress_events.put(('record', record))
-
-            def run_import():
-                try:
-                    import_result['error'] = librer_core.import_records(
-                        import_filenames,
-                        queue_imported_record,
-                        group,
-                        update_import_progress,
-                        compression_level=compression_level,
-                    )
-                except Exception as error:
-                    import_result['error'] = str(error)
-                    l_error('record import failed: %s', error)
-                    l_error(''.join(format_stack()))
-                finally:
-                    import_result['aborted'] = librer_core.abort_action
-
-            librer_core.abort_action = False
-            import_thread = Thread(target=run_import, daemon=True)
-            dialog = self.get_progress_dialog_on_main()
-
-            def request_import_abort():
-                self.status(STR('Abort pressed ...'))
-                librer_core.abort()
-
-            dialog.abort_button.configure(command=librer_core.abort, state='normal')
-            dialog.command_on_close = request_import_abort
-            for label_index in range(5):
-                dialog.update_lab_text(label_index, '')
-            dialog.show(STR('Importing records'))
-            self.status(STR('Importing records'))
-            import_thread.start()
-
-            wait_var = BooleanVar(value=False)
-            try:
-                while import_thread.is_alive() or not progress_events.empty():
-                    dialog.update_lab_image(2, self.get_hg_ico())
-                    try:
-                        event_type, event_data = progress_events.get_nowait()
-                    except Empty:
-                        self.main.after(40, lambda: wait_var.set(not wait_var.get()))
-                        self.main.wait_variable(wait_var)
-                        continue
-
-                    if event_type == 'progress':
-                        current, total, record_name, stage = event_data
-                        display_stage=self.format_import_progress_message(stage)
-                        self.status(f'{STR("Importing records")}: {fnumber(current)}/{fnumber(total)} | {record_name} | {display_stage}')
-                        dialog.update_lab_text(0, f'{fnumber(current)}/{fnumber(total)}')
-                        dialog.update_lab_text(1, record_name)
-                        dialog.update_lab_text(3, display_stage)
-                    else:
-                        imported_records.append(event_data)
-            finally:
-                if import_thread.is_alive():
-                    librer_core.abort()
-                import_thread.join()
-                import_result['aborted'] = import_result['aborted'] or librer_core.abort_action
-                dialog.hide(True)
-                dialog.command_on_close = self.progress_dialog_abort
-                librer_core.abort_action = False
-
-            if imported_records:
-                for imported_record in imported_records:
-                    self.single_record_show(imported_record,True)
-
-                imported_groups=set()
-                for imported_record in imported_records:
-                    group=librer_core.get_record_group(imported_record)
-                    imported_groups.add(group)
-                    group_item=self.group_to_item.get(group)
-                    if group_item:
-                        self.tree.item(group_item,open=True)
-
-                for group in imported_groups:
-                    if group in self.group_to_size_sum:
-                        self.single_group_update_size(group)
-
-            self.find_clear()
-            self.column_sort(self.tree)
-            if imported_records:
-                self.update_records_stats()
-                last_record=imported_records[-1]
-                last_item=self.record_to_item.get(last_record)
-                if last_item:
-                    self.tree.focus(last_item)
-                    self.wrapped_see(last_item)
-                    self.tree_on_select()
-                self.main_update()
-            if import_result['error']:
-                self.info_dialog_on_main.show(STR('Import failed'), import_result['error'])
-            elif import_result['aborted']:
-                self.status(STR('Aborted'))
-            else:
-                self.status(STR('Import completed successfully.'))
+            self.record_import_subprocess_job(
+                {
+                'operation':'records',
+                'files':list(import_filenames),
+                'output_dir':librer_core.db_dir,
+                'compression':self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL),
+                'group':group,
+                },
+                STR('Importing records'),
+            )
     @restore_status_line
     @block
     def record_export(self):
@@ -663,6 +643,31 @@ class GuiImportActionsMixin:
                     self.info_dialog_on_main.show(STR('Export failed'),export_res)
                 else:
                     self.info_dialog_on_main.show(STR('Export'),STR('Completed successfully.'))
+
+    @restore_status_line
+    @block
+    def record_debug_save(self):
+        record=getattr(getattr(self,'text_info_dialog',None),'debug_record',None)
+        if not record:
+            return
+
+        directory=askdirectory(
+            title=STR('Select Directory'),
+            initialdir=self.last_dir,
+            parent=self.main,
+        )
+        if not directory:
+            return
+
+        self.last_dir=directory
+        self.status(STR('Saving debug record components...'),do_log=False)
+        self.main.update_idletasks()
+
+        save_res=librer_core.save_debug_components(record,directory)
+        if save_res:
+            self.info_dialog_on_main.show(STR('Debug save failed'),save_res)
+        else:
+            self.info_dialog_on_main.show(STR('Debug save'),STR('Completed successfully.'))
 
 def bind_app_globals(namespace):
     """Refresh module globals after librer.py configures runtime paths."""

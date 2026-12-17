@@ -29,16 +29,35 @@
 from core_base import *
 from csv import reader as csv_reader
 from binascii import b2a_hex
+from os.path import getsize
 from struct import calcsize,unpack
+from time import perf_counter
 
 class LibrerCoreImportDataMixin:
-    def parse_vvv_file(self,pathcatname):
+    def parse_vvv_file(self,pathcatname,progress_callback=None):
         rows=set()
+        file_size=getsize(pathcatname)
+        progress_total=max(file_size*2,1)
+        if progress_callback:
+            progress_callback(0,progress_total)
         with open(pathcatname,'r',encoding='utf-8',newline='') as source_file:
-            for row in csv_reader(source_file,delimiter='|',quotechar='"'):
+            last_progress_time=[0]
+
+            def source_lines():
+                while line:=source_file.readline():
+                    if progress_callback:
+                        now=perf_counter()
+                        if now-last_progress_time[0]>=0.1:
+                            progress_callback(
+                                min(source_file.tell(),file_size),
+                                progress_total,
+                            )
+                            last_progress_time[0]=now
+                    yield line
+
+            for row in csv_reader(source_lines(),delimiter='|',quotechar='"'):
                 if row:
                     rows.add(tuple(row))
-
         processed_paths={}
         processed_dates={}
         processed_sizes={}
@@ -70,31 +89,54 @@ class LibrerCoreImportDataMixin:
             return processed_sizes[size]
 
         volumes=defaultdict(set)
-        for row in rows:
+        rows_count=len(rows)
+        for processed_count,row in enumerate(rows,1):
             try:
                 volume,path,name,size,_extension,mtime,description=row
             except ValueError:
-                continue
-            volumes[volume].add((
-                volume,
-                process_path(path),
-                name,
-                process_size(size),
-                process_date(mtime),
-                description,
-            ))
+                pass
+            else:
+                volumes[volume].add((
+                    volume,
+                    process_path(path),
+                    name,
+                    process_size(size),
+                    process_date(mtime),
+                    description,
+                ))
+            if progress_callback and rows_count:
+                progress_callback(
+                    file_size+(processed_count*file_size//rows_count),
+                    progress_total,
+                )
+        if progress_callback:
+            progress_callback(progress_total,progress_total)
         return volumes
 
-    def parse_cathy_file(self,pathcatname):
+    def parse_cathy_file(self,pathcatname,progress_callback=None):
         ul_modulus=1_000_000_000
         ul_magic_base=500_410_407
         max_version=8
+        file_size=getsize(pathcatname)
+        progress_step=max(64*1024,file_size//100)
+        bytes_read=0
+        last_reported=0
+
+        def report_progress(amount=0,force=False):
+            nonlocal bytes_read,last_reported
+            bytes_read+=amount
+            if progress_callback and (
+                force or bytes_read-last_reported>=progress_step
+            ):
+                progress_callback(min(bytes_read,file_size),file_size)
+                last_reported=bytes_read
 
         def readbuf(source,fmt):
             size=calcsize(fmt)
             data=source.read(size)
             if len(data)!=size:
                 raise ValueError(f'unexpected end of Cathy file: {pathcatname}')
+            report_progress(len(data))
             return unpack(fmt,data)[0]
 
         def readstring(source):
@@ -103,11 +145,14 @@ class LibrerCoreImportDataMixin:
                 char=source.read(1)
                 if not char:
                     raise ValueError(f'unexpected end of Cathy string: {pathcatname}')
+                report_progress(1)
                 if char==b'\x00':
                     return b''.join(chunks).decode('latin1')
                 chunks.append(char)
 
         self.log.info('caf_import:%s',pathcatname)
+        if progress_callback:
+            progress_callback(0,file_size)
         with open(pathcatname,'rb') as source:
             magic=readbuf(source,'<L')
             if magic<=0 or magic%ul_modulus!=ul_magic_base:
@@ -125,6 +170,7 @@ class LibrerCoreImportDataMixin:
             serial_bytes=source.read(4)
             if len(serial_bytes)!=4:
                 raise ValueError(f'unexpected end of Cathy serial number: {pathcatname}')
+            report_progress(len(serial_bytes))
             serial_hex=b2a_hex(serial_bytes).decode().upper()
             serial=''
             while serial_hex:
@@ -161,6 +207,7 @@ class LibrerCoreImportDataMixin:
                 name=readstring(source)
                 entries[path_id].add((date,length,name))
 
+        report_progress(force=True)
         return (
             version,created,device,volume,alias,serial_number,comment,
             free_size,archive,entries,
@@ -179,6 +226,7 @@ class LibrerCoreImportDataMixin:
         file_count=0
         folder_count=0
         total_size=0
+        explicit_nodes=set()
 
         for path,size,is_dir,is_file,is_symlink,is_bind,mtime,cd_index,cd_ok in entries:
             path=tuple(component for component in path if component not in ('',None))
@@ -204,6 +252,19 @@ class LibrerCoreImportDataMixin:
                     if cd_index is not None:
                         record.scan_cd_info[node_index]={CD_OK_ID:bool(cd_ok),CD_INDEX_ID:cd_index}
                 parent_path=node_path
+
+            explicit_nodes.add(node_index)
+
+        subtree_sizes=[0]*len(record.fs_sizes)
+        for index in range(len(record.fs_sizes)-1,0,-1):
+            is_dir,is_file,is_symlink,is_bind,*_flags=LUT_decode[record.fs_codes[index]]
+            if is_dir and (
+                index not in explicit_nodes or record.fs_sizes[index]==0
+            ):
+                record.fs_sizes[index]=subtree_sizes[index]
+            parent_index=record.fs_parents[index]
+            if parent_index>=0:
+                subtree_sizes[parent_index]+=record.fs_sizes[index]
 
         for index in range(1,len(record.fs_names)):
             is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=LUT_decode[record.fs_codes[index]]
@@ -240,7 +301,7 @@ class LibrerCoreImportDataMixin:
             results_queue_put or (lambda _message: None),
         )
 
-    def get_wii_files_dict(self,import_filenames):
+    def get_wii_files_dict(self,import_filenames,progress_callback=None):
         #<?xml version="1.0" encoding="UTF-8"?>
         re_obj_header_search = re_compile(r'.*<\?(.*)\?>.*').search
 
@@ -307,10 +368,29 @@ class LibrerCoreImportDataMixin:
         self.wii_import_folders_counter = 0
         self.wii_import_space = 0
         try:
-            for import_filename in import_filenames:
+            for file_index,import_filename in enumerate(import_filenames,1):
+                file_size=getsize(import_filename)
+                if progress_callback:
+                    progress_callback(file_index,import_filename,0,file_size)
                 with open(import_filename,"rt", encoding='utf-8', errors='ignore') as f:
                     self.wii_import_info_filename = import_filename
-                    for line in f:
+                    last_progress_time=[0]
+
+                    def source_lines():
+                        while line:=f.readline():
+                            yield line
+                            if progress_callback:
+                                now=perf_counter()
+                                if now-last_progress_time[0]>=0.1:
+                                    progress_callback(
+                                        file_index,
+                                        import_filename,
+                                        min(f.tell(),file_size),
+                                        file_size,
+                                    )
+                                    last_progress_time[0]=now
+
+                    for line in source_lines():
                         if self.abort_action:
                             aborted = True
                             break
@@ -424,7 +504,9 @@ class LibrerCoreImportDataMixin:
                                         in_description=False
 
                                         if item['type']=="Disk":
-                                            print(f'disk found :{item} -> incompatible kind of report:{import_filename}')
+                                            self.log.warning(
+                                                f'disk found :{item} -> incompatible kind of report:{import_filename}'
+                                            )
                                             return [None,f'incompatible kind of report:{import_filename}']
 
                                         elif item['type']=="File" or item['type']=="Folder":
@@ -450,7 +532,7 @@ class LibrerCoreImportDataMixin:
                                                     try:
                                                         mtime=int(mktime(parse_datetime(time_str).timetuple()))
                                                     except Exception as te:
-                                                        print(f'time conv {time_str} error: {te}')
+                                                        self.log.warning(f'time conv {time_str} error: {te}')
                                                         mtime=0
                                                 else:
                                                     mtime=0
@@ -511,7 +593,7 @@ class LibrerCoreImportDataMixin:
                                     in_item=False
                                     in_description=False
                                 else:
-                                    print('parse problem 1')
+                                    self.log.warning('parse problem 1')
                             elif re_obj_header_search(line) or re_obj_comment_search(line):
                                 #print(f'recognize and ignored:{line}')
                                 pass
@@ -522,10 +604,12 @@ class LibrerCoreImportDataMixin:
                                     in_item=False
                                     in_description=False
                                 else:
-                                    print('IGNORING:',line)
+                                    self.log.warning('IGNORING: %s',line)
 
                         except Exception as le:
-                            print(f'line exception: "{line}" exception: {le}')
+                            self.log.warning('line exception: %r exception: %s',line,le)
+                if progress_callback:
+                    progress_callback(file_index,import_filename,file_size,file_size)
 
                     #<ITEM ItemType="Folder">
                     #    <NAME>$Recycle.Bin</NAME>
@@ -634,14 +718,17 @@ class LibrerCoreImportDataMixin:
                     else:
                         entries.append((path,int(length),False,True,False,False,mtime,None,False))
             except Exception as exc:
-                print('Cathy flat import error:',exc)
+                self.log.warning('Cathy flat import error: %s',exc)
         return entries
 
     def caf_flat_entries_multi(self,caf_names_dict_dict):
         entries=[]
         for cafname,data in caf_names_dict_dict.items():
-            caf_names_dict,m_sVersion,m_timeDate,*_rest=data
-            entries.append(((cafname,),0,True,False,False,False,int(m_timeDate),None,False))
+            (
+                _version,created,_device,_volume,_alias,_serial_number,_comment,
+                _free_size,_archive,caf_names_dict,
+            )=data
+            entries.append(((cafname,),0,True,False,False,False,int(created),None,False))
             volume_entries=self.caf_flat_entries(caf_names_dict)
             entries.extend(((cafname,)+tuple(item[0]),*item[1:]) for item in volume_entries)
         return entries
@@ -694,7 +781,7 @@ class LibrerCoreImportDataMixin:
                         try:
                             cd_index=customdata_helper[cd_field]
                         except Exception as cd_e:
-                            print(f'{cd_e=}')
+                            self.log.warning('custom data index lookup failed: %s',cd_e)
 
                 except Exception as e1:
                     #print(f'{e1=}')
@@ -733,4 +820,4 @@ class LibrerCoreImportDataMixin:
                     temp_list_ref.append(new_elem)
 
         except Exception as e:
-            print('wii_data_to_scan_like_data error:',e)
+            self.log.warning('wii_data_to_scan_like_data error: %s',e)

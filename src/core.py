@@ -54,6 +54,24 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
         self.record_files_list=[]
         self.abort_action=False
         self.abort_action_single=False
+        self.stage=0
+        self.stdout_info_line_current=''
+        self.stdout_compression_component=''
+        self.stdout_compression_total_bytes=0
+        self.import_record_paths=[]
+        self.import_record_count=0
+        self.import_records_expected=None
+        self.import_error=None
+        self.import_aborted=False
+        self.import_done_received=False
+        self.import_progress_current=0
+        self.import_progress_total=0
+        self.import_progress_file=''
+        self.import_parse_file_index=0
+        self.import_parse_file_count=0
+        self.import_parse_file_name=''
+        self.import_parse_current_bytes=0
+        self.import_parse_total_bytes=0
         self.search_record_nr=0
 
         self.find_res_quant = 0

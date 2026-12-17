@@ -28,8 +28,8 @@
 
 from os import name as os_name
 import re
-from tkinter import Frame,Label,BooleanVar,DoubleVar,StringVar,Toplevel,Canvas,Text
-from tkinter.ttk import Button,Scrollbar,Progressbar,Checkbutton,Entry,Combobox
+from tkinter import Frame,Label,BooleanVar,DoubleVar,IntVar,StringVar,Toplevel,Canvas,Text
+from tkinter.ttk import Button,Scrollbar,Progressbar,Checkbutton,Entry,Combobox,Radiobutton,Scale
 
 GEOMETRY_CONFIG_KEY='dialog_geometries'
 
@@ -412,6 +412,98 @@ class LabelDialogQuestion(_DialogOkAction, LabelDialog):
 
     def show(self,title='',message=''):
         self.res_bool=False
+        super().show(title,message)
+
+class ForeignImportDialog(_DialogOkAction, LabelDialog):
+    """Ask whether foreign catalogs become one record or separate records.
+
+    The name entry is enabled only for the combined mode. ``res_bool``,
+    ``res_separate``, ``res_name`` and ``res_compression`` describe the choice.
+    """
+
+    def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=480,min_height=240):
+        super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
+
+        self.label.configure(justify='left',anchor='w')
+
+        self.mode_var=StringVar(value='combined')
+        self.name_var=StringVar()
+        self.compression_var=IntVar(value=9)
+        self.empty_name_message='Enter a record name.'
+
+        self.combined_radio=Radiobutton(
+            self.area_main,text='One combined record',variable=self.mode_var,
+            value='combined',command=self.mode_changed,
+        )
+        self.separate_radio=Radiobutton(
+            self.area_main,text='Separate records for each input',variable=self.mode_var,
+            value='separate',command=self.mode_changed,
+        )
+        self.combined_radio.grid(row=1,column=0,columnspan=2,padx=5,pady=2,sticky='w')
+        self.separate_radio.grid(row=2,column=0,columnspan=2,padx=5,pady=2,sticky='w')
+
+        self.name_label=Label(self.area_main,text='Record name:',bg=self.bg_color,anchor='w')
+        self.name_entry=Entry(self.area_main,textvariable=self.name_var)
+        self.name_label.grid(row=3,column=0,padx=5,pady=2,sticky='w')
+        self.name_entry.grid(row=3,column=1,padx=5,pady=2,sticky='news')
+
+        self.compression_label=Label(self.area_main,text='Compression:',bg=self.bg_color,anchor='w')
+        self.compression_scale=Scale(
+            self.area_main,variable=self.compression_var,orient='horizontal',
+            from_=0,to=22,length=150,style='TScale',
+        )
+        self.compression_value=Label(
+            self.area_main,textvariable=self.compression_var,width=3,
+            bg=self.bg_color,relief='ridge',
+        )
+        self.compression_label.grid(row=4,column=0,padx=5,pady=2,sticky='w')
+        self.compression_scale.grid(row=4,column=1,padx=4,pady=2)
+        self.compression_value.grid(row=4,column=2,sticky='e',padx=4,pady=2)
+
+        self.error_label=Label(self.area_main,text='',bg=self.bg_color,fg='red',anchor='w')
+        self.error_label.grid(row=5,column=0,columnspan=2,padx=5,pady=2,sticky='w')
+
+        self.cancel_button.configure(text='Cancel')
+        self.cancel_button.pack(side='right',anchor='n',padx=5,pady=5)
+        self.ok_button=Button(self.area_buttons,text='OK',width=14,command=self.ok)
+        self.ok_button.pack(side='left',anchor='n',padx=5,pady=5)
+
+        self.area_main.grid_columnconfigure(1,weight=1)
+        self.focus=self.name_entry
+
+    def mode_changed(self):
+        self.name_entry.configure(state='normal' if self.mode_var.get()=='combined' else 'disabled')
+        self.error_label.configure(text='')
+
+    def ok(self):
+        name=self.name_var.get().strip()
+        separate=self.mode_var.get()=='separate'
+        if not separate and not name:
+            self.error_label.configure(text=self.empty_name_message)
+            return
+        try:
+            compression=int(self.compression_var.get())
+        except (TypeError,ValueError):
+            compression=9
+        self.res_separate=separate
+        self.res_name='' if separate else name
+        self.res_compression=compression
+        super().ok()
+
+    def show(self,title='',message='',initial_name='',compression=9,default_separate=False,empty_name_message=None):
+        self.res_bool=False
+        self.res_separate=False
+        self.res_name=''
+        self.res_compression=compression
+        self.mode_var.set('separate' if default_separate else 'combined')
+        self.name_var.set(initial_name or '')
+        self.compression_var.set(int(compression))
+        if empty_name_message:
+            self.empty_name_message=empty_name_message
+        self.error_label.configure(text='')
+        self.label.configure(text=message)
+        self.mode_changed()
+        self.focus=self.separate_radio if default_separate else self.name_entry
         super().show(title,message)
 
 class ProgressDialog(GenericDialog):

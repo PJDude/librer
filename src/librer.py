@@ -229,17 +229,17 @@ cfg_defaults={
     CFG_KEY_groups_collapse:True,
     CFG_KEY_include_hidden:False,
     CFG_KEY_check_duplicate_path:True,
-    CFG_KEY_column_time:True,
-    CFG_KEY_column_size:True,
-    CFG_KEY_column_free:True,
-    CFG_KEY_column_record_size:True,
-    CFG_KEY_column_scan_path:True,
-    CFG_KEY_column_cd_size:True,
-    CFG_KEY_column_cd_refs:True,
-    CFG_KEY_column_fs_items:True,
+    CFG_KEY_column_time:False,
+    CFG_KEY_column_size:False,
+    CFG_KEY_column_free:False,
+    CFG_KEY_column_record_size:False,
+    CFG_KEY_column_scan_path:False,
+    CFG_KEY_column_cd_size:False,
+    CFG_KEY_column_cd_refs:False,
+    CFG_KEY_column_fs_items:False,
     CFG_KEY_select_found:False,
     CFG_KEY_after_action:1,
-    CFG_KEY_expand_search_results:False
+    CFG_KEY_expand_search_results:True
 }
 
 HOMEPAGE='https://github.com/PJDude/librer'
@@ -398,16 +398,11 @@ from gui_navigation import GuiNavigationMixin, bind_app_globals as _bind_navigat
 from gui_records import GuiRecordsMixin, bind_app_globals as _bind_record_globals
 
 class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecordsMixin):
-    block_processing_stack=['init']
-
-    block_processing_stack_append = block_processing_stack.append
-    block_processing_stack_pop = block_processing_stack.pop
-
     ################################################
     def processing_off(self,caller_id=None):
         #print('processing_off',self.block_processing_stack,caller_id)
         gc_disable()
-        self.block_processing_stack_append(caller_id)
+        self.block_processing_stack.append(caller_id)
 
         disable = lambda menu : self.menubar_entryconfig(menu, state="disabled")
 
@@ -420,7 +415,10 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     ################################################
     def processing_on(self):
         #print('processing_on',self.block_processing_stack)
-        self.block_processing_stack_pop()
+        if not self.block_processing_stack:
+            l_warning('processing_on called without a matching processing_off')
+            return
+        self.block_processing_stack.pop()
 
         if not self.block_processing_stack:
             norm = lambda menu : self.menubar_entryconfig(menu, state="normal")
@@ -441,6 +439,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         return 'break'  # Prevents default behavior
 
     def __init__(self,cwd):
+        self.block_processing_stack=['init']
         gc_disable()
 
         self.type_info_or_help={}
@@ -1166,8 +1165,11 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
                     message += '\n' + STR('Additional older records omitted').format(count=len(error_paths) - max_listed_records)
                 self.show_older_format_notice(message)
             if other_load_errors:
-                self.get_text_info_dialog().show(STR('Loading errors'),'\n\n'.join(other_load_errors) )
-                self.store_text_dialog_fields(self.text_info_dialog)
+                info_dialog=self.get_text_info_dialog()
+                info_dialog.debug_record=None
+                info_dialog.debug_save_button.configure(state='disabled')
+                info_dialog.show(STR('Loading errors'),'\n\n'.join(other_load_errors) )
+                self.store_text_dialog_fields(info_dialog)
 
         self.menu_enable()
         self.menubar_config(cursor='')
@@ -1332,6 +1334,10 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     wii_import_dialog_created = False
 
     entry_ask_dialog_created = False
+
+    foreign_import_dialog_created = False
+
+    foreign_import_progress_dialog_created = False
 
     assign_to_group_dialog_created = False
 

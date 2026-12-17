@@ -174,6 +174,21 @@ class GuiDialogsMixin:
 
             self.text_info_dialog.cancel_button.configure(text=STR('Cancel'),compound='left')
             self.text_info_dialog.copy_button.configure(text=STR('Copy'),compound='left')
+            self.text_info_dialog.debug_save_button=Button(
+                self.text_info_dialog.area_buttons,
+                text=STR('Debug save'),
+                width=14,
+                command=self.record_debug_save,
+            )
+            self.text_info_dialog.debug_save_button.pack(
+                side='left',
+                anchor='w',
+                padx=2,
+                pady=5,
+                fill='both',
+            )
+            self.text_info_dialog.debug_record=None
+            self.text_info_dialog.debug_save_button.configure(state='disabled')
 
             self.text_info_dialog_created = True
 
@@ -725,6 +740,30 @@ class GuiDialogsMixin:
         return self.progress_dialog_on_main
     @restore_status_line
     @block
+    def get_foreign_import_progress_dialog(self):
+        if not self.foreign_import_progress_dialog_created:
+            self.status(STR("Creating dialog ..."))
+
+            self.foreign_import_progress_dialog = ProgressDialog(
+                self.main,self.main_icon_tuple,self.bg_color,
+                pre_show=self.pre_show,post_close=self.post_close,
+                ShowCompressionProgress=True,
+            )
+            self.foreign_import_progress_dialog.geometry_key='foreign_import_progress'
+            self.foreign_import_progress_dialog.command_on_close = self.progress_dialog_abort
+            self.foreign_import_progress_dialog.abort_button.configure(
+                text=STR('Abort'),image=self.ico_abort,compound='left',width=15,
+                command=self.progress_dialog_abort,state='normal',
+            )
+            self.foreign_import_progress_dialog.abort_single_button.pack_forget()
+            self.foreign_import_progress_dialog.lab_l1.configure(text=STR('Records:'))
+            self.foreign_import_progress_dialog.lab_l3.configure(text=STR('Compression:'))
+            self.foreign_import_progress_dialog.remember_geometry=False
+            self.foreign_import_progress_dialog_created = True
+
+        return self.foreign_import_progress_dialog
+    @restore_status_line
+    @block
     def get_progress_dialog_on_find(self):
         if not self.progress_dialog_on_find_created:
             self.status(STR("Creating dialog ..."))
@@ -940,6 +979,32 @@ class GuiDialogsMixin:
         return self.entry_ask_dialog
     @restore_status_line
     @block
+    def get_foreign_import_dialog(self):
+        if not self.foreign_import_dialog_created:
+            self.status(STR("Creating dialog ..."))
+
+            self.foreign_import_dialog=ForeignImportDialog(
+                self.main,self.main_icon_tuple,self.bg_color,
+                pre_show=self.pre_show,post_close=self.post_close,
+            )
+            self.foreign_import_dialog.geometry_key='foreign_import'
+            self.foreign_import_dialog.label.configure(text=STR('Choose how to import the selected file(s):'))
+            self.foreign_import_dialog.combined_radio.configure(text=STR('One combined record'))
+            self.foreign_import_dialog.separate_radio.configure(text=STR('Separate records for each input'))
+            self.foreign_import_dialog.name_label.configure(text=STR('Record name:'))
+            self.foreign_import_dialog.compression_label.configure(text=STR('Compression:'))
+            compression_tooltip=STR('Compression level for this import.\nHigher values reduce file size but take longer.')
+            self.widget_tooltip(self.foreign_import_dialog.compression_label,compression_tooltip)
+            self.widget_tooltip(self.foreign_import_dialog.compression_scale,compression_tooltip)
+            self.widget_tooltip(self.foreign_import_dialog.compression_value,compression_tooltip)
+            self.foreign_import_dialog.ok_button.configure(text=STR('OK'))
+            self.foreign_import_dialog.cancel_button.configure(text=STR('Cancel'))
+            self.foreign_import_dialog.empty_name_message=STR('Enter a record name.')
+            self.foreign_import_dialog_created=True
+
+        return self.foreign_import_dialog
+    @restore_status_line
+    @block
     def get_assign_to_group_dialog(self):
         if not self.assign_to_group_dialog_created:
             self.status(STR("Creating dialog ..."))
@@ -953,8 +1018,17 @@ class GuiDialogsMixin:
         if not self.settings_dialog_created:
             self.status(STR("Creating dialog ..."))
 
-            self.settings_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Settings'),pre_show=self.pre_show,post_close=self.post_close)
-            self.settings_dialog.geometry_key='settings'
+            self.settings_dialog=GenericDialog(
+                self.main,
+                self.main_icon_tuple,
+                self.bg_color,
+                STR('Settings'),
+                pre_show=self.pre_show,
+                post_close=self.post_close,
+                min_width=600,
+                min_height=700,
+            )
+            self.settings_dialog.geometry_key='settings_narrow'
 
             settings_scroll=SFrame(self.settings_dialog.area_main,bg=self.bg_color)
             settings_scroll.grid(row=0,column=0,sticky='nsew')
@@ -2092,12 +2166,12 @@ class GuiDialogsMixin:
             results_tree.bind('<Return>', self.return_results_tree)
             results_tree.bind('<KP_Enter>', self.return_results_tree)
 
-            self.REAL_SORT_COLUMN_INDEX_RESULTS={}
-
-            for disply_column in self.real_display_columns:
-                result_column=self.REAL_SORT_COLUMN[disply_column]
-                if result_column in self.results_tree['columns']:
-                    self.REAL_SORT_COLUMN_INDEX_RESULTS[disply_column] = self.results_tree['columns'].index(result_column)
+            self.REAL_SORT_COLUMN_INDEX_RESULTS={
+                display_column:self.results_tree['columns'].index(
+                    self.REAL_SORT_COLUMN[display_column]
+                )
+                for display_column in ('#0','size_h','ctime_h')
+            }
 
             results_tree_yview = results_tree.yview
             self.results_tree_scrollbar = Scrollbar(treeframe, orient='vertical', command=results_tree_yview,takefocus=False)

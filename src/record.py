@@ -191,6 +191,17 @@ def parse_args(ver):
             command_parser.add_argument('--label',metavar='LABEL',help=_tr('override the generated record label'))
         command_parser.add_argument('--compression',metavar='LEVEL',type=int,default=9,help=_tr('compression level from 0 to 22 (default: 9)'))
 
+    import_job_parser=commands.add_parser(
+        'import-job',
+        aliases=['import-foreign'],
+        help=_tr('run an import job configured in a communication directory'),
+        description=_tr('Run a Librer record import job using librer.import.json in the communication directory.'),
+        usage='%(prog)s COMM_DIR',
+        formatter_class=RawTextHelpFormatter,
+        epilog=f'{_tr("Example:")}\n  record import-foreign /tmp/librer-job',
+    )
+    import_job_parser.add_argument('comm_dir',metavar='COMM_DIR',help=_tr('directory containing librer.import.json and the abort signal'))
+
     parser.epilog='\n\n'.join(
         '\n'.join(
             line if line.startswith('usage:') or not line.strip()
@@ -533,126 +544,473 @@ class RecordImportCore(LibrerCore):
     def _cache_record_header(self,record,persist=True):
         return False
 
-def import_foreign_records(command,source_path,output_dir,label,compression_level):
+def import_foreign_records(
+    command,source_paths,output_dir,label,compression_level,separate=False,
+    abort_list=None,event_callback=None,
+):
+    emit=event_callback or print_func
+    if isinstance(source_paths,(str,bytes)):
+        source_paths=[source_paths]
+    source_paths=list(source_paths)
+    if not source_paths:
+        raise ValueError('no source files to import')
     if not isdir(output_dir):
         raise NotADirectoryError(output_dir)
-    if not path_exists(source_path):
-        raise FileNotFoundError(source_path)
+    for source_path in source_paths:
+        if not path_exists(source_path):
+            raise FileNotFoundError(source_path)
     if not 0<=compression_level<=ZSTD_MAX_COMPRESSION_LEVEL:
         raise ValueError(f'compression must be between 0 and {ZSTD_MAX_COMPRESSION_LEVEL}')
 
     core=RecordImportCore(output_dir,[],logging.getLogger('record-import'))
     imported_records=[]
+    abort_list=abort_list if abort_list is not None else [False,False]
 
     def on_imported(record):
         imported_records.append(record)
-        print_func(('import','record',abspath(record.file_path)),True)
+        emit(('import','record',abspath(record.file_path)),True)
 
-    def on_progress(stage):
-        print_func(('progress',stage),True)
+    def check_abort():
+        return bool(abort_list and abort_list[0])
+
+    parse_progress_time=[0]
+
+    def report_parse_progress(file_index,source_path,current,total):
+        now=perf_counter()
+        if current not in (0,total) and now-parse_progress_time[0]<0.1:
+            return
+        parse_progress_time[0]=now
+        emit(
+            (
+                'parse-progress',
+                file_index,
+                len(source_paths),
+                basename(source_path),
+                int(current),
+                int(total),
+            ),
+            current==0 or current>=total,
+        )
+
+    def parse_source_files(parser):
+        parsed=[]
+        for file_index,source_path in enumerate(source_paths,1):
+            def progress_callback(current,total,index=file_index,path=source_path):
+                report_parse_progress(index,path,current,total)
+
+            parsed.append((source_path,parser(source_path,progress_callback)))
+        return parsed
+
+    emit(('stage',0),True)
+    emit(('info',f'Parsing {command} input files ...'),True)
 
     if command=='import-vvv':
-        volumes=core.parse_vvv_file(source_path)
-        if not volumes:
-            raise ValueError('VVV file contains no importable volumes')
-        source_label=label or splitext(basename(source_path))[0]
-        info=f'Imported from VVV CSV: {abspath(source_path)}'
-        for postfix,volume_name in enumerate(sorted(volumes)):
-            result=core.import_records_vvv(
+        parsed=parse_source_files(core.parse_vvv_file)
+        expected_records=(
+            sum(len(volumes) for _source_path,volumes in parsed)
+            if separate else 1
+        )
+        emit(('records-total',expected_records),True)
+        if not any(volumes for _source_path,volumes in parsed):
+            raise ValueError('VVV files contain no importable volumes')
+        emit(('stage',1),True)
+        if separate:
+            for source_path,volumes in parsed:
+                if check_abort():
+                    break
+                info=f'Imported from VVV CSV: {abspath(source_path)}'
+                for postfix,volume_name in enumerate(sorted(volumes)):
+                    if check_abort():
+                        break
+                    result=core.import_records_vvv(
+                        compression_level,
+                        postfix,
+                        source_path,
+                        volume_name,
+                        volumes[volume_name],
+                        info,
+                        on_imported,
+                        None,
+                        cancel_check=check_abort,
+                        print_func=emit,
+                    )
+                    if result:
+                        raise ValueError(result)
+        else:
+            volume_rows=[]
+            for _source_path,volumes in parsed:
+                for volume_name in sorted(volumes):
+                    for row in volumes[volume_name]:
+                        volume_rows.append((volume_name,row))
+            info='Imported from VVV CSV: ' + ', '.join(abspath(source_path) for source_path in source_paths)
+            result=core.import_records_vvv_multi(
                 compression_level,
-                postfix,
-                source_path,
-                source_label,
-                volume_name,
-                volumes[volume_name],
+                label or 'vvv-imported',
+                volume_rows,
                 info,
                 on_imported,
-                progress_callback=on_progress,
+                cancel_check=check_abort,
+                print_func=emit,
             )
             if result:
                 raise ValueError(result)
 
     elif command=='import-cathy':
-        (
-            version,created,device,volume,alias,serial_number,comment,
-            free_size,archive,cathy_entries,
-        )=core.parse_cathy_file(source_path)
-        filenames={
-            name
-            for entries in cathy_entries.values()
-            for _date,_size,name in entries
-        }
-        if not filenames:
-            raise ValueError('Cathy file contains no importable entries')
-        record_label=label or splitext(basename(source_path))[0]
-        created_text=strftime('%Y/%m/%d %H:%M:%S',localtime_catched(created))
-        info=(
-            f'Imported from "Cathy" database: {abspath(source_path)}\n'
-            f'----------------+------------------------------------------------------------------------------------------------\n'
-            f'  version       : {version}\n'
-            f'  creation time : {created_text}\n'
-            f'  device        : {device}\n'
-            f'  volume        : {volume}\n'
-            f'  alias         : {alias}\n'
-            f'  serial number : {serial_number}\n'
-            f'  comment       : {comment}\n'
-            f'  free size     : {free_size}\n'
-            f'  archive       : {archive}\n'
-            f'----------------+------------------------------------------------------------------------------------------------'
-        )
-        result=core.import_records_caf_do(
-            compression_level,
-            '000',
-            record_label,
-            cathy_entries,
-            on_imported,
-            filenames,
-            info,
-            progress_callback=on_progress,
-        )
-        if result:
-            raise ValueError(result)
+        parsed=parse_source_files(core.parse_cathy_file)
+        emit(('records-total',len(parsed) if separate else 1),True)
+        emit(('stage',1),True)
+        if separate:
+            for source_path,cathy_data in parsed:
+                if check_abort():
+                    break
+                (
+                    version,created,device,volume,alias,serial_number,comment,
+                    free_size,archive,cathy_entries,
+                )=cathy_data
+                filenames={
+                    name
+                    for entries in cathy_entries.values()
+                    for _date,_size,name in entries
+                }
+                if not filenames:
+                    raise ValueError('Cathy file contains no importable entries')
+                record_label=label or splitext(basename(source_path))[0]
+                created_text=strftime('%Y/%m/%d %H:%M:%S',localtime_catched(created))
+                info=(
+                    f'Imported from "Cathy" database: {abspath(source_path)}\n'
+                    f'----------------+------------------------------------------------------------------------------------------------\n'
+                    f'  version       : {version}\n'
+                    f'  creation time : {created_text}\n'
+                    f'  device        : {device}\n'
+                    f'  volume        : {volume}\n'
+                    f'  alias         : {alias}\n'
+                    f'  serial number : {serial_number}\n'
+                    f'  comment       : {comment}\n'
+                    f'  free size     : {free_size}\n'
+                    f'  archive       : {archive}\n'
+                    f'----------------+------------------------------------------------------------------------------------------------'
+                )
+                result=core.import_records_caf_do(
+                    compression_level,
+                    '000',
+                    record_label,
+                    cathy_entries,
+                    on_imported,
+                    filenames,
+                    info,
+                    cancel_check=check_abort,
+                    print_func=emit,
+                )
+                if result:
+                    raise ValueError(result)
+        else:
+            caf_names_dict_dict={}
+            filenames_set=set()
+            info_rows=[["Volume","Alias","Date","Device","Ser.Num.","Comment"]]
+            for index,(source_path,cathy_data) in enumerate(parsed):
+                (
+                    version,created,device,volume,alias,serial_number,comment,
+                    free_size,archive,cathy_entries,
+                )=cathy_data
+                filenames_set.update(
+                    name for entries in cathy_entries.values() for _date,_size,name in entries
+                )
+                folder_name=volume or splitext(basename(source_path))[0]
+                if folder_name in caf_names_dict_dict:
+                    folder_name=f'{folder_name} ({index+1})'
+                caf_names_dict_dict[folder_name]=cathy_data
+                info_rows.append([
+                    volume,alias,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(created)),
+                    device,serial_number,comment,
+                ])
+            if not filenames_set:
+                raise ValueError('Cathy files contain no importable entries')
+            info_lines=get_nice_table(info_rows)
+            info=(
+                '================ Multiple Cathy database import ================\n'
+                + '\n'.join(info_lines)
+            )
+            result=core.import_records_caf_do_multi(
+                compression_level,
+                label or 'cathy-imported',
+                caf_names_dict_dict,
+                on_imported,
+                filenames_set,
+                info,
+                cancel_check=check_abort,
+                print_func=emit,
+            )
+            if result:
+                raise ValueError(result)
 
     elif command=='import-wii':
-        parsed=core.get_wii_files_dict([source_path])
+        parsed=core.get_wii_files_dict(source_paths,progress_callback=report_parse_progress)
         if not isinstance(parsed,tuple) or len(parsed)!=8:
             error=parsed[1] if isinstance(parsed,(tuple,list)) and len(parsed)>1 else parsed
             raise ValueError(f'Where Is It? parse failed: {error}')
         (
-            filenames,_filenames_per_disk,paths,_paths_per_disk,
-            paths_dict,_paths_dict_per_disk,custom_data,_custom_data_per_disk,
+            filenames,filenames_per_disk,paths,paths_per_disk,
+            paths_dict,paths_dict_per_disk,custom_data,custom_data_per_disk,
         )=parsed
         if not paths:
-            raise ValueError('Where Is It? file contains no importable entries')
-        file_count=0
-        folder_count=0
-        for size,is_dir,is_file,_symlink,_binding,_has_files,_mtime,_cd in paths.values():
-            if is_dir:
-                folder_count+=1
-            elif is_file:
-                file_count+=1
-        record_label=label or f'WII-imported-{splitext(basename(source_path))[0]}'
-        result=core.import_records_wii_do(
-            compression_level,
-            0,
-            record_label,
-            file_count,
-            folder_count,
-            filenames,
-            paths,
-            paths_dict,
-            custom_data,
-            on_imported,
-            progress_callback=on_progress,
-        )
-        if result:
-            raise ValueError(result)
+            raise ValueError('Where Is It? files contain no importable entries')
+        emit(('records-total',len(paths_per_disk) if separate else 1),True)
+        emit(('stage',1),True)
+        if separate:
+            for disk_name,paths_curr in paths_per_disk.items():
+                if check_abort():
+                    break
+                file_count=0
+                folder_count=0
+                for size,is_dir,is_file,_symlink,_binding,_has_files,_mtime,_cd in paths_curr.values():
+                    if is_dir:
+                        folder_count+=1
+                    elif is_file:
+                        file_count+=1
+                result=core.import_records_wii_do(
+                    compression_level,
+                    '000',
+                    disk_name,
+                    file_count,
+                    folder_count,
+                    filenames_per_disk[disk_name],
+                    paths_curr,
+                    paths_dict_per_disk[disk_name],
+                    custom_data_per_disk[disk_name],
+                    on_imported,
+                    cancel_check=check_abort,
+                    print_func=emit,
+                )
+                if result:
+                    raise ValueError(result)
+        else:
+            file_count=0
+            folder_count=0
+            for size,is_dir,is_file,_symlink,_binding,_has_files,_mtime,_cd in paths.values():
+                if is_dir:
+                    folder_count+=1
+                elif is_file:
+                    file_count+=1
+            result=core.import_records_wii_do(
+                compression_level,
+                0,
+                label or 'WII-imported',
+                file_count,
+                folder_count,
+                filenames,
+                paths,
+                paths_dict,
+                custom_data,
+                on_imported,
+                cancel_check=check_abort,
+                print_func=emit,
+            )
+            if result:
+                raise ValueError(result)
     else:
         raise ValueError(f'unsupported foreign import command: {command}')
 
+    if not imported_records and check_abort():
+        return []
     if not imported_records:
         raise RuntimeError('import completed without creating a record')
     return [record.file_path for record in imported_records]
+
+def get_nice_table(rows,sep='   '):
+    rows=[[str(cell) for cell in row] for row in rows]
+    if not rows:
+        return []
+    widths=[max(len(row[index]) for row in rows) for index in range(len(rows[0]))]
+    return [sep.join(cell.ljust(widths[index]) for index,cell in enumerate(row)) for row in rows]
+
+def import_foreign_records_from_config(config,event_callback=None):
+    command=config.get('command','')
+    if command not in ('import-vvv','import-cathy','import-wii'):
+        raise ValueError(f'unsupported foreign import command: {command}')
+    files=config.get('files') or []
+    if isinstance(files,(str,bytes)):
+        files=[files]
+    output_dir=config.get('output_dir') or '.'
+    label=config.get('label') or ''
+    compression=int(config.get('compression',9))
+    separate=bool(config.get('separate',False))
+    return import_foreign_records(
+        command,files,output_dir,label,compression,
+        separate=separate,abort_list=abort_list,event_callback=event_callback,
+    )
+
+def run_import_job(config):
+    operation=config.get('operation')
+    if operation is None:
+        operation='foreign' if config.get('command') in (
+            'import-vvv','import-cathy','import-wii',
+        ) else config.get('command')
+    if operation not in ('foreign','records'):
+        raise ValueError(f'unsupported import operation: {operation}')
+
+    files=config.get('files') or []
+    if isinstance(files,(str,bytes)):
+        files=[files]
+    if not files:
+        raise ValueError('no source files to import')
+    output_dir=config.get('output_dir') or '.'
+    compression=int(config.get('compression',9))
+    if not 0<=compression<=ZSTD_MAX_COMPRESSION_LEVEL:
+        raise ValueError(
+            f'compression must be between 0 and {ZSTD_MAX_COMPRESSION_LEVEL}'
+        )
+
+    record_paths=[]
+    record_paths_set=set()
+    errors=[]
+    current_stage=[0]
+
+    def publish(event,always=False):
+        print_func({'protocol':1,**event},always)
+
+    def add_record_path(path):
+        if not isinstance(path,str) or not path:
+            raise ValueError(f'invalid imported record path: {path!r}')
+        path=abspath(path)
+        if path not in record_paths_set:
+            record_paths_set.add(path)
+            record_paths.append(path)
+            publish({'type':'record','path':path},True)
+
+    def relay_legacy_event(data,always=False):
+        if isinstance(data,dict):
+            event=dict(data)
+            event.pop('protocol',None)
+            if event.get('type')=='record':
+                add_record_path(event.get('path'))
+            else:
+                if event.get('type')=='error':
+                    message=event.get('message')
+                    if not isinstance(message,str) or not message:
+                        raise ValueError(f'invalid import error event: {event!r}')
+                    if message not in errors:
+                        errors.append(message)
+                publish(event,always)
+            return
+        if not isinstance(data,(tuple,list)) or not data:
+            publish({'type':'progress','stage':'import','message':str(data)},always)
+            return
+
+        kind=data[0]
+        if kind=='stage' and len(data)>1 and isinstance(data[1],int):
+            current_stage[0]=data[1]
+            publish({'type':'stage','stage':data[1]},always)
+        elif kind=='info' and len(data)>1:
+            publish({
+                'type':'progress',
+                'stage':'parsing' if current_stage[0]==0 else 'import',
+                'message':str(data[1]),
+            },always)
+        elif kind=='parse-progress' and len(data)>=6:
+            publish({
+                'type':'progress',
+                'stage':'parsing',
+                'file_index':data[1],
+                'file_count':data[2],
+                'file':data[3],
+                'current':data[4],
+                'total':data[5],
+            },always)
+        elif kind=='records-total' and len(data)>1:
+            publish({'type':'records-total','total':data[1]},True)
+        elif kind=='compression' and len(data)>=3:
+            phase=data[1]
+            component=data[2]
+            event={
+                'type':'compression',
+                'phase':phase,
+                'component':component,
+            }
+            if phase=='start' and len(data)>=5:
+                event.update(total_bytes=data[3],current_bytes=data[4])
+            elif phase=='progress' and len(data)>=5:
+                event.update(current_bytes=data[3],percent=data[4])
+            publish(event,always)
+        elif kind=='import' and len(data)>1:
+            if data[1]=='record' and len(data)>2:
+                add_record_path(data[2])
+            elif data[1]=='finished' and len(data)>2:
+                for path in data[2] if isinstance(data[2],list) else (data[2],):
+                    add_record_path(path)
+        elif kind=='error' and len(data)>1:
+            message=str(data[1])
+            if message not in errors:
+                errors.append(message)
+            publish({'type':'error','message':message},True)
+        elif kind=='progress' and len(data)>1:
+            publish({
+                'type':'progress',
+                'stage':'import',
+                'message':str(data[1]),
+            },always)
+        else:
+            publish({
+                'type':'progress',
+                'stage':'import',
+                'message':' '.join(str(part) for part in data),
+            },always)
+
+    def report_progress(current,total,file_name,message):
+        stage='compression' if message.startswith(('Serializing ','Compressing ')) else 'import'
+        publish({
+            'type':'progress',
+            'stage':stage,
+            'current':current,
+            'total':total,
+            'file':file_name,
+            'message':message,
+        })
+
+    try:
+        if operation=='foreign':
+            imported_paths=import_foreign_records_from_config(
+                config,event_callback=relay_legacy_event,
+            )
+            for path in imported_paths:
+                add_record_path(path)
+        else:
+            if not isdir(output_dir):
+                raise NotADirectoryError(output_dir)
+            publish({'type':'records-total','total':len(files)},True)
+            group=config.get('group')
+            if group is not None and not isinstance(group,str):
+                raise ValueError('group must be a string or null')
+            core=RecordImportCore(output_dir,[],logging.getLogger('record-import'))
+            core.read_records_pre()
+            import_error=core.import_records(
+                files,
+                lambda record:add_record_path(record.file_path),
+                group,
+                report_progress,
+                compression_level=compression,
+                cancel_check=lambda:bool(abort_list[0]),
+            )
+            if import_error:
+                message=str(import_error)
+                errors.append(message)
+                publish({'type':'error','message':message},True)
+    except Exception as error:
+        message=str(error)
+        errors.append(message)
+        publish({'type':'error','message':message},True)
+
+    aborted=bool(abort_list[0])
+    if not record_paths and not errors and not aborted:
+        message='import completed without creating a record'
+        errors.append(message)
+        publish({'type':'error','message':message},True)
+    publish({
+        'type':'done',
+        'paths':record_paths,
+        'success':not errors and not aborted,
+        'aborted':aborted,
+    },True)
+    return 2 if errors else 0
 
 if __name__ == "__main__":
     VER_TIMESTAMP = get_ver_timestamp()
@@ -694,18 +1052,44 @@ if __name__ == "__main__":
 
     elif args.command in ('import-vvv','import-cathy','import-wii'):
         try:
-            print_func(('stage',0),True)
             imported_paths=import_foreign_records(
                 args.command,
                 args.file,
                 abspath(args.output_dir),
                 getattr(args,'label',None),
                 args.compression,
+                separate=(args.command=='import-vvv'),
+                abort_list=abort_list,
             )
         except Exception as error:
             print_info(f'{args.command} error:{error}')
             proper_exit(2)
         print_func(('import','finished',[abspath(path) for path in imported_paths]),True)
+
+    elif args.command in ('import-job','import-foreign'):
+        try:
+            with open(path_join(comm_dir,IMPORT_JSON_FILE),'r') as f:
+                import_config=json_load(f)
+            import_logger=logging.getLogger('record-import')
+            import_logger.addHandler(logging.NullHandler())
+            import_logger.propagate=False
+            exit_code=run_import_job(import_config)
+        except Exception as error:
+            message=f'import job error:{error}'
+            print_func({
+                'protocol':1,
+                'type':'error',
+                'message':message,
+            },True)
+            print_func({
+                'protocol':1,
+                'type':'done',
+                'paths':[],
+                'success':False,
+                'aborted':bool(abort_list[0]),
+            },True)
+            exit_code=2
+        proper_exit(exit_code)
 
     elif args.command == 'search':
         #####################################################################

@@ -1939,8 +1939,11 @@ class GuiRecordsMixin:
             if item:=self.record_to_item.get(record):
                 self.tree.item(item,image=self.get_record_raw_icon(record))
 
-            self.get_text_info_dialog().show(STR('Record Info'),librer_core.record_info_alias_wrapper(record,record.txtinfo))
-            self.store_text_dialog_fields(self.text_info_dialog)
+            info_dialog=self.get_text_info_dialog()
+            info_dialog.debug_record=record
+            info_dialog.debug_save_button.configure(state='normal')
+            info_dialog.show(STR('Record Info'),librer_core.record_info_alias_wrapper(record,record.txtinfo))
+            self.store_text_dialog_fields(info_dialog)
         finally:
             self.processing_on()
     def purify_items_cache(self):

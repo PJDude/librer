@@ -1924,7 +1924,13 @@ class GuiNavigationMixin:
 
             sortval_org = values[self_REAL_SORT_COLUMN_INDEX_RESULTS_colname]
 
-            sortval=(int(sortval_org) if sortval_org.isdigit() else 0) if is_numeric else sortval_org
+            if is_numeric:
+                try:
+                    sortval=int(sortval_org)
+                except (TypeError,ValueError,OverflowError):
+                    sortval=0
+            else:
+                sortval=sortval_org
 
             tlist_append( ( sortval,item) )
 

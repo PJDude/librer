@@ -186,6 +186,7 @@ REPOS_INFO_FILE="repository.json"
 
 SCAN_JSON_FILE = 'librer.create.json'
 SEARCH_DAT_FILE = 'librer.search.json'
+IMPORT_JSON_FILE = 'librer.import.json'
 SIGNAL_FILE = 'signal'
 
 CD_OK_ID = 0

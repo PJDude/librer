@@ -87,6 +87,17 @@ class LibrerCoreRecordOpsMixin:
 
         return None
 
+    def save_debug_components(self,record,directory):
+        """Dump the raw components of record into directory for debugging."""
+        self.log.info(f'save debug components {record.header.label} -> {directory}')
+        try:
+            record.save_debug_components(directory)
+        except Exception as ex_ex:
+            self.log.error(f'save debug components error {ex_ex}')
+            return str(ex_ex)
+
+        return None
+
     def repack_record(self,record,new_label,new_compression,keep_cd,update_callback,group=None,progress_callback=None):
         self.log.info(f'repack_record {record.header.label}->{new_label},{new_compression},{keep_cd}')
         progress_callback=progress_callback or (lambda message: None)

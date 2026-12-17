@@ -33,6 +33,24 @@ class PackCancelledError(RuntimeError):
     """Raised when record packing is cooperatively cancelled."""
 
 
+class RecordComponentsDirectoryWriter:
+    """ZipFile-like writer storing raw component payloads as plain files.
+
+    It accepts the same ``writestr(name, data)`` calls as ZipFile, so the raw
+    diagnostic archive layout can be reused for a directory dump without
+    duplicating the serialization code.
+    """
+
+    def __init__(self,directory):
+        self.directory=directory
+
+    def writestr(self,name,data):
+        if isinstance(data,str):
+            data=data.encode('utf-8')
+        with open(path_join(self.directory,name),'wb') as component_file:
+            component_file.write(data)
+
+
 class LibrerRecord:
     def __init__(self,label=None,scan_path=None):
         self.header = Header(label,scan_path)
@@ -324,10 +342,6 @@ class LibrerRecord:
             if progress_callback:
                 progress_callback(message)
 
-        # Diagnostic archives can be large and require extra compression time.
-        # Set LIBRER_SAVE_DIAGNOSTIC_ARCHIVES to 1/true/yes/on to create them.
-        save_diagnostic_archives = environ.get('LIBRER_SAVE_DIAGNOSTIC_ARCHIVES', '').strip().lower() in ('1', 'true', 'yes', 'on')
-
         filesystem_data=filesystem_data_without_root({
             component_name:getattr(self,attribute_name)
             for component_name,attribute_name in record_data_components
@@ -360,48 +374,30 @@ class LibrerRecord:
         #self.fs_names_indexes=[filenames_dict_temp[name] for name in self.fs_names]
         #del filenames_dict_temp
 
-        #if save_diagnostic_archives:
-            #TODO
-            #bez tego jest blad generacji aktualego naglowka
-            #naglowek generowac per wersja
-            #with ZipFile(file_path+'.org.zip', "w") as zip_file:
-                #compress_with_header_update_wrapp(zip_file,self.filestructure,'filestructure')
-            #    compress_with_header_update_wrapp(zip_file,self.filenames,'filenames')
-
-                #    if self.customdata:
-                #        compress_with_header_update_wrapp(zip_file,self.customdata,'cd')
-
-            #    compress_with_header_update_wrapp(zip_file,self_header.__dict__)
-
         try:
-            for raw in ((False, True) if save_diagnostic_archives else (False,)):
-                with ZipFile(file_path+ ('.raw.zip' if raw else ''), "w") as zip_file:
-                    for component_name,_attribute_name in record_filesystem_components:
-                        compress_with_header_update_wrapp(zip_file,filesystem_data[component_name],component_name,raw)
+            with ZipFile(file_path,"w") as zip_file:
+                for component_name,_attribute_name in record_filesystem_components:
+                    compress_with_header_update_wrapp(zip_file,filesystem_data[component_name],component_name)
 
-                    if self.customdata:
-                        compress_with_header_update_wrapp(zip_file,filesystem_data['cd_indexes'],'cd_indexes',raw)
-                    else:
-                        self_header.compression_time.pop('cd_indexes',None)
+                if self.customdata:
+                    compress_with_header_update_wrapp(zip_file,filesystem_data['cd_indexes'],'cd_indexes')
+                else:
+                    self_header.compression_time.pop('cd_indexes',None)
 
-                    #compress_with_header_update_wrapp(zip_file,self.fs_names_indexes,'fs_names_indexes',raw)
-                    #compress_with_header_update_wrapp(zip_file,filenames,'filenames',raw)
+                #compress_with_header_update_wrapp(zip_file,self.fs_names_indexes,'fs_names_indexes')
+                #compress_with_header_update_wrapp(zip_file,filenames,'filenames')
 
-                    if self.customdata:
-                        compress_with_header_update_wrapp(zip_file,self.customdata,'cd',raw)
-                    else:
-                        self_header.compression_time['cd']=0
+                if self.customdata:
+                    compress_with_header_update_wrapp(zip_file,self.customdata,'cd')
+                else:
+                    self_header.compression_time['cd']=0
 
-                    if raw:
-                        write_record_headers(zip_file,self_header,diagnostic_json=True)
-                    else:
-                        write_record_headers(zip_file,self_header)
+                write_record_headers(zip_file,self_header)
         except Exception:
-            for cancelled_path in (file_path,file_path+'.raw.zip'):
-                try:
-                    os_remove(cancelled_path)
-                except OSError:
-                    pass
+            try:
+                os_remove(file_path)
+            except OSError:
+                pass
             raise
         ############################################
 
@@ -412,6 +408,57 @@ class LibrerRecord:
         self.prepare_info()
 
         print_func(('save','finished'),True)
+
+    def save_debug_components(self,directory):
+        """Write record components into directory for debugging.
+
+        The directory receives the components exactly as stored in the original
+        record archive plus their readable raw counterparts: a ``.msgpack`` and
+        a ``.txt`` file per component, and the JSON header. The same helpers are
+        used as for the former diagnostic raw archive.
+        """
+        if not self.load_header_info():
+            raise ValueError(f'cannot load detailed header information from {self.file_path}')
+
+        if not self.decompressed_filestructure and not self.decompress_filestructure():
+            raise ValueError(f'cannot load filesystem from {self.file_path}')
+
+        if self.header.items_cd and not self.decompressed_customdata:
+            self.decompress_customdata()
+
+        pathlib_Path(directory).mkdir(parents=True,exist_ok=True)
+
+        # Stored components never contain the artificial root entry.
+        filesystem_data=filesystem_data_without_root({
+            component_name:getattr(self,attribute_name)
+            for component_name,attribute_name in record_data_components
+        })
+
+        # Writing headers normalizes component names, so dump a copy of the
+        # header to keep the loaded record untouched.
+        diagnostic_header=deepcopy(self.header)
+        writer=RecordComponentsDirectoryWriter(directory)
+
+        # Copy the component files verbatim from the original record archive.
+        with ZipFile(self.file_path,"r") as source_zip:
+            for entry_name in source_zip.namelist():
+                if not entry_name.endswith('/'):
+                    writer.writestr(entry_name,source_zip.read(entry_name))
+
+        def write_component(component_name,data):
+            compress_with_header_update(
+                diagnostic_header,data,diagnostic_header.compression_level,
+                component_name,writer,True,
+            )
+
+        for component_name,_attribute_name in record_filesystem_components:
+            write_component(component_name,filesystem_data[component_name])
+
+        if self.customdata:
+            write_component('cd_indexes',filesystem_data['cd_indexes'])
+            write_component('cd',self.customdata)
+
+        write_record_headers(writer,diagnostic_header,diagnostic_json=True)
 
     def scan(self,print_func,abort_list,cde_list,check_dev=True,include_hidden=False,exclude_str=None):
         sum_size = 0

@@ -2630,6 +2630,30 @@ class LANGUAGES:
             'it': 'Esporta record ...',
             'fr': 'Exporter l\'enregistrement ...'
         },
+        'Debug save': {
+            'pl': 'Debugowy zapis',
+            'es': 'Guardar para depuración',
+            'ru': 'Отладочное сохранение',
+            'de': 'Debug-Speichern',
+            'it': 'Salvataggio debug',
+            'fr': 'Enregistrement de débogage'
+        },
+        'Debug save failed': {
+            'pl': 'Debugowy zapis nie powiódł się',
+            'es': 'Error en el guardado de depuración',
+            'ru': 'Ошибка отладочного сохранения',
+            'de': 'Debug-Speichern fehlgeschlagen',
+            'it': 'Salvataggio di debug non riuscito',
+            'fr': 'Échec de l\'enregistrement de débogage'
+        },
+        'Saving debug record components...': {
+            'pl': 'Zapisywanie składowych rekordu (debug)...',
+            'es': 'Guardando componentes del registro (depuración)...',
+            'ru': 'Сохранение компонентов записи (отладка)...',
+            'de': 'Datensatzkomponenten werden gespeichert (Debug)...',
+            'it': 'Salvataggio dei componenti del record (debug)...',
+            'fr': 'Enregistrement des composants (débogage)...'
+        },
         'Extracted Custom Data: ': {
             'pl': 'Wyekstraktowane Dane Użytkownika: ',
             'es': 'Datos de usuario extraídos: ',
