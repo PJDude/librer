@@ -759,6 +759,20 @@ class GuiDialogsMixin:
             self.foreign_import_progress_dialog.abort_single_button.pack_forget()
             self.foreign_import_progress_dialog.lab_l1.configure(text=STR('Records:'))
             self.foreign_import_progress_dialog.lab_l3.configure(text=STR('Compression:'))
+            for widget in (
+                self.foreign_import_progress_dialog.progr2,
+                self.foreign_import_progress_dialog.lab_l2,
+                self.foreign_import_progress_dialog.lab_r2,
+            ):
+                widget.grid_remove()
+            middle_row_height=max(
+                self.foreign_import_progress_dialog.progr2.winfo_reqheight(),
+                self.foreign_import_progress_dialog.lab_l2.winfo_reqheight(),
+                self.foreign_import_progress_dialog.lab_r2.winfo_reqheight(),
+            )+8
+            self.foreign_import_progress_dialog.progr2.master.grid_rowconfigure(
+                1,minsize=middle_row_height,
+            )
             self.foreign_import_progress_dialog.remember_geometry=False
             self.foreign_import_progress_dialog_created = True
 

@@ -204,18 +204,13 @@ class GuiImportActionsMixin:
         dialog.abort_button.configure(command=self.progress_dialog_abort,state='normal')
         dialog.command_on_close=self.progress_dialog_abort
         dialog.progr1var.set(0)
-        dialog.progr2var.set(0)
         dialog.progr3var.set(0)
-        dialog.progr2.stop()
-        dialog.progr2.configure(mode='determinate')
         dialog.progr3.stop()
         dialog.progr3.configure(mode='determinate')
         dialog.import_compression_indeterminate=False
         dialog.lab_r1.configure(text='')
-        dialog.lab_r2.configure(text='')
         dialog.lab_r3.configure(text='')
         dialog.lab_l1.configure(text=STR('Records:'))
-        dialog.lab_l2.configure(text='')
         dialog.lab_l3.configure(text=STR('Compression:'))
 
         for label_index in range(5):
@@ -237,16 +232,12 @@ class GuiImportActionsMixin:
                 if prev_stage!=stage:
                     prev_stage=stage
                     dialog.progr1var.set(0)
-                    dialog.progr2var.set(0)
                     dialog.progr3var.set(0)
                     dialog.lab_r1.configure(text='')
-                    dialog.lab_r2.configure(text='')
                     dialog.lab_r3.configure(text='')
-                    dialog.lab_l2.configure(text='')
                     if getattr(dialog,'import_compression_indeterminate',False):
                         dialog.progr3.stop()
                         dialog.import_compression_indeterminate=False
-                    dialog.progr2.configure(mode='determinate')
                     dialog.progr3.configure(mode='determinate')
                     dialog.update_lab_text(0,'')
                     dialog.update_lab_text(1,'')
@@ -280,13 +271,6 @@ class GuiImportActionsMixin:
                         )
                         dialog.progr1var.set(overall_percent)
                         dialog.lab_r1.configure(text=f'{file_index} / {file_count}')
-                        dialog.progr2var.set(file_percent)
-                        parse_file=getattr(librer_core,'import_parse_file_name','')
-                        parse_file=basename(parse_file) if parse_file else ''
-                        dialog.lab_l2.configure(
-                            text=(parse_file[:20]+':') if parse_file else STR('Current file:')
-                        )
-                        dialog.lab_r2.configure(text=f'{file_percent:.1f}%')
                         dialog.update_lab_text(
                             1,
                             f'{bytes_to_str(parse_current)} / {bytes_to_str(parse_total)}',
@@ -357,7 +341,6 @@ class GuiImportActionsMixin:
             if getattr(dialog,'import_compression_indeterminate',False):
                 dialog.progr3.stop()
                 dialog.import_compression_indeterminate=False
-            dialog.progr2.configure(mode='determinate')
             dialog.progr3.configure(mode='determinate')
             dialog.hide(True)
             dialog.command_on_close=self.progress_dialog_abort
