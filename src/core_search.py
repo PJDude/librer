@@ -28,6 +28,10 @@
 
 """Record creation and multi-record search workflows."""
 
+from shutil import rmtree
+from tempfile import mkdtemp
+from threading import Lock,Thread
+
 from core_base import *
 
 
@@ -333,183 +337,304 @@ class LibrerCoreSearchMixin:
         self.log.info(f'find_items_in_records:{size_min},{size_max},{find_filename_search_kind},{name_expr},{name_case_sens},{find_cd_search_kind},{cd_expr},{cd_case_sens},{filename_fuzzy_threshold},{cd_fuzzy_threshold},{type_folders},{type_files}')
 
         self.find_results_clean()
-
-        #records_to_process = [range_par] if range_par else list(self.records)
-
         records_to_process = sorted(records_to_process_par,reverse = True,key = lambda x : x.header.quant_files)
-        #print(f'{records_to_process=}')
-
         params = {"size_min":size_min,"size_max":size_max,
             "t_min":t_min,"t_max":t_max,
             "find_filename_search_kind":find_filename_search_kind,"name_expr":name_expr,"name_case_sens":name_case_sens,
             "find_cd_search_kind":find_cd_search_kind,"cd_expr":cd_expr,"cd_case_sens":cd_case_sens,
             "filename_fuzzy_threshold":filename_fuzzy_threshold,"cd_fuzzy_threshold":cd_fuzzy_threshold,"type_folders":type_folders,"type_files":type_files}
-
-        searchinfofile = sep.join([temp_dir,SEARCH_DAT_FILE])
-        print(f'writing file:{searchinfofile}')
-        try:
-            with open(searchinfofile, "w") as f:
-                f.write(json_dumps(params))
-        except Exception as e:
-            print(e)
-
-        record_command_list={}
-
-        for record_nr,record in enumerate(records_to_process):
-            curr_command_list = record_command_list[record_nr] = list(self.record_exe)
-            curr_command_list.extend(['search',record.file_path,temp_dir])
-            self.log.info(f'curr_command_list: {curr_command_list}')
-
-        self.find_res_quant = 0
-
+        self.find_res_quant=0
         self.search_record_nr=0
-
         self.abort_action = False
         for record in records_to_process:
             record.abort_action = False
-
-        ############################################################
-
-        max_processes = max(1,int(max_subprocesses if max_subprocesses is not None else (cpu_count() or 1)))
-
-        records_to_process_len = len(records_to_process)
-
-        #####################################################
-        def threaded_run(record_nr,commands_list,results_list,progress_list,info_list,processes_list):
-            find_results_temp_set=set()
-            find_results_temp_set_add=find_results_temp_set.add
-            #results_add = results_list[record_nr].find_results.add
-
-            try:
-                subprocess = uni_popen(commands_list[record_nr])
-            except Exception as re:
-                print('find_items_in_records threaded_run run error',re)
-                info_list[record_nr].append(f'find_items_in_records threaded_run run error: {re}')
-                sys.exit() #thread
-
-            processes_list[record_nr]=subprocess
-            subprocess_stdout_readline = subprocess.stdout.readline
-            #subprocess_stderr_readline = subprocess.stderr.readline
-            subprocess_poll = subprocess.poll
-
-            while subprocess_poll() is None:
-                #if line_err := subprocess_stderr_readline():
-                #    print('ERROR SEARCH:',line_err)
-
-                if line := subprocess_stdout_readline():
-                    try:
-                        if line[0]!='#':
-
-                            val = json_loads(line.strip())
-
-                            #index,size,mtime,self_index_to_path_tuple
-                            progress_list[record_nr]=int(val[0])
-                            if len(val)>1:
-                                index,size,mtime,path_tuple = val[1:]
-
-                                find_results_temp_set_add( (tuple(path_tuple),int(size),int(mtime),int(index)) )
-                        else:
-                            info_list[record_nr].append(line.strip())
-                    except Exception as e:
-                        print(f'threaded_run work error find_items_in_records:{e} line:{line}')
-                        info_list[record_nr].append(f'threaded_run work error find_items_in_records:{e} line:{line}')
-                else:
-                    sleep(0.001)
-
-                #if subprocess_poll() is not None:
-                #    break
-
-            subprocess.stdout.close()
-            subprocess.wait()
-
-            results_list[record_nr].find_results = list(find_results_temp_set)
-
-            sys.exit() #thread
-
-        #####################################################
-        self.info_line = 'Initializing subprocesses ...'
-        jobs = {}
-
-        total_progress=[]
-        total_progress_append=total_progress.append
-        info_list=[]
-        info_list_append=info_list.append
-        processes_list=[]
-        processes_list_append=processes_list.append
-
-        for record_nr,record in enumerate(records_to_process):
-            total_progress_append(0)
-            info_list_append([])
-            processes_list_append(None)
-
-            jobs[record_nr] = [0,None]
-
             record.find_results_clean()
 
-        self.info_line = 'subprocesses run.'
+        records_to_process_len=len(records_to_process)
+        self.records_perc_info=0
+        self.search_errors=[]
+        self.info_line='Initializing search subprocesses ...'
+        if not records_to_process:
+            return True
 
-        ############################################################
-        #jobs[0] CODES
-        #0 - waiting
-        #1 - started and alive
-        #2 - started and !alive
+        try:
+            max_processes=max(
+                1,int(max_subprocesses if max_subprocesses is not None else (cpu_count() or 1))
+            )
+        except (TypeError,ValueError) as error:
+            self.search_errors=[f'invalid maximum subprocess count: {error}']
+            self.info_line=self.search_errors[0]
+            self.log.error(self.info_line)
+            return False
+        worker_count=min(max_processes,records_to_process_len)
 
-        while True:
-            if self.abort_action:
-                self.info_line = 'Aborting ...'
+        shards=[[] for _ in range(worker_count)]
+        shard_sizes=[0]*worker_count
+        expected_progress={}
+        records_by_path={}
+        for record in records_to_process:
+            record_path=abspath(record.file_path)
+            records_by_path[record_path]=record
+            expected=record.header.quant_files+record.header.quant_folders
+            expected_progress[record_path]=max(0,int(expected))
+            shard_index=min(range(worker_count),key=shard_sizes.__getitem__)
+            shards[shard_index].append(record_path)
+            shard_sizes[shard_index]+=expected_progress[record_path]
 
-                for record_nr,subprocess in enumerate(processes_list):
-                    if subprocess:
-                        try:
-                            subprocess.kill()
-                        except Exception as ke:
-                            print('killing error:',ke)
+        search_params=dict(params)
+        result_sets={record_path:set() for record_path in records_by_path}
+        progress_by_record={record_path:0 for record_path in records_by_path}
+        completed_records=set()
+        errors_by_record={}
+        errors=[]
+        lock=Lock()
+        workers=[]
 
-                break
+        def cleanup_comm_dir(comm_dir):
+            try:
+                rmtree(comm_dir)
+            except FileNotFoundError:
+                pass
+            except OSError as cleanup_error:
+                self.log.warning(
+                    'could not remove search communication directory %s: %s',
+                    comm_dir,cleanup_error,
+                )
 
-            waiting_list = [ record_nr for record_nr in range(records_to_process_len) if jobs[record_nr][0]==0 ]
-            waiting = len(waiting_list)
-            running = len([record_nr for record_nr in range(records_to_process_len) if jobs[record_nr][0]==1 and jobs[record_nr][1].is_alive() ])
-            finished = self.search_record_nr = records_to_process_len-running-waiting
+        def update_progress_locked():
+            self.total_search_progress=sum(progress_by_record.values())
+            self.find_res_quant=sum(len(results) for results in result_sets.values())
+            self.search_record_nr=len(completed_records)
+            self.records_perc_info=(
+                len(completed_records)*100.0/records_to_process_len
+            )
 
-            self.records_perc_info = (self.search_record_nr+0.5) * 100.0 / records_to_process_len
+        def add_error(message):
+            with lock:
+                errors.append(str(message))
+                self.search_errors=list(errors)
+                self.info_line=f'Search errors: {len(errors)}'
+            self.log.error('find_items_in_records: %s',message)
 
-            self.info_line = f'Threads: waiting:{waiting}, running:{running}, finished:{finished}'
+        def handle_event(event,assigned_paths):
+            if not isinstance(event,dict) or event.get('protocol')!=1:
+                raise ValueError(f'invalid search event: {event!r}')
+            event_type=event.get('type')
+            if event_type in ('error','done'):
+                if event_type=='error':
+                    add_error(event.get('message','record subprocess error'))
+                elif not event.get('success') and not event.get('aborted'):
+                    if not any(path in errors_by_record for path in assigned_paths):
+                        add_error(f'search subprocess reported failure for {assigned_paths!r}')
+                return
 
-            if waiting:
-                if running<max_processes:
-                    record_nr = waiting_list[0]
-                    job = jobs[record_nr]
-                    job[1] = Thread(
-                        target=threaded_run,
-                        args=(record_nr,record_command_list,records_to_process,total_progress,info_list,processes_list),
-                        daemon=True,
+            record_value=event.get('record')
+            if not isinstance(record_value,str):
+                raise ValueError(f'{event_type} event has no record path')
+            record_path=abspath(record_value)
+            if record_path not in assigned_paths or record_path not in records_by_path:
+                raise ValueError(f'event references unassigned record: {record_value!r}')
+
+            if event_type=='record-start':
+                return
+            if event_type=='progress':
+                current=event.get('current')
+                if isinstance(current,bool) or not isinstance(current,int) or current<0:
+                    raise ValueError(f'invalid progress value for {record_value!r}')
+                expected=expected_progress[record_path]
+                with lock:
+                    progress_by_record[record_path]=min(current,expected)
+                    update_progress_locked()
+                return
+            if event_type=='result':
+                index=event.get('index')
+                size=event.get('size')
+                mtime=event.get('mtime')
+                path_tuple=event.get('path')
+                if (
+                    isinstance(index,bool) or not isinstance(index,int)
+                    or isinstance(size,bool) or not isinstance(size,int)
+                    or isinstance(mtime,bool) or not isinstance(mtime,int)
+                    or not isinstance(path_tuple,list)
+                    or any(not isinstance(part,str) for part in path_tuple)
+                ):
+                    raise ValueError(f'invalid result event for {record_value!r}')
+                result=(tuple(path_tuple),size,mtime,index)
+                with lock:
+                    if result not in result_sets[record_path]:
+                        result_sets[record_path].add(result)
+                        records_by_path[record_path].find_results.append(result)
+                    update_progress_locked()
+                return
+            if event_type=='record-error':
+                message=event.get('message','record search failed')
+                errors_by_record.setdefault(record_path,[]).append(str(message))
+                add_error(f'{record_value}: {message}')
+                return
+            if event_type=='record-done':
+                with lock:
+                    completed_records.add(record_path)
+                    expected=expected_progress[record_path]
+                    if event.get('success') and not event.get('aborted'):
+                        progress_by_record[record_path]=expected
+                    if (
+                        not event.get('success')
+                        and not event.get('aborted')
+                        and record_path not in errors_by_record
+                    ):
+                        message=event.get('message') or 'record search did not complete'
+                        errors_by_record.setdefault(record_path,[]).append(str(message))
+                        errors.append(f'{record_value}: {message}')
+                        self.search_errors=list(errors)
+                    update_progress_locked()
+                return
+            raise ValueError(f'unknown search event type: {event_type!r}')
+
+        try:
+            for shard in shards:
+                comm_dir=mkdtemp(prefix='librer-search-',dir=temp_dir)
+                worker={
+                    'comm_dir':comm_dir,
+                    'records':shard,
+                    'process':None,
+                    'signal_sent':False,
+                    'thread':None,
+                }
+                workers.append(worker)
+                search_info_path=path_join(comm_dir,SEARCH_DAT_FILE)
+                with open(search_info_path,'w',encoding='utf-8') as search_file:
+                    search_file.write(json_dumps({**search_params,'records':shard}))
+        except Exception as setup_error:
+            for worker in workers:
+                    cleanup_comm_dir(worker['comm_dir'])
+            message=f'could not prepare search subprocesses: {setup_error}'
+            self.search_errors=[message]
+            self.info_line=message
+            self.log.exception(message)
+            return False
+
+        def run_worker(worker):
+            assigned_paths=set(worker['records'])
+            process=None
+            worker_done=False
+            try:
+                command=list(self.record_exe)
+                command.extend(['search-batch',worker['comm_dir']])
+                self.log.info('starting search subprocess: %s',command)
+                process=uni_popen(command)
+                with lock:
+                    worker['process']=process
+                stdout=process.stdout
+                if stdout is None:
+                    raise RuntimeError('search subprocess stdout is unavailable')
+
+                for line in stdout:
+                    if not line:
+                        continue
+                    if line.startswith('#'):
+                        self.log.info('search subprocess: %s',line.rstrip())
+                        continue
+                    try:
+                        event=json_loads(line)
+                        if event.get('type')=='done':
+                            worker_done=True
+                        handle_event(event,assigned_paths)
+                    except Exception as event_error:
+                        add_error(
+                            f'malformed search output from {worker["records"]!r}: '
+                            f'{event_error}; line={line.rstrip()!r}'
+                        )
+
+                stdout.close()
+                return_code=process.wait()
+                if return_code!=0:
+                    add_error(
+                        f'search subprocess exited with status {return_code} '
+                        f'for {worker["records"]!r}'
                     )
-                    job[1].start()
-                    job[0] = 1
-                    sleep(0.01)
-                    continue
+                if not worker_done:
+                    add_error(f'search subprocess ended without a done event: {worker["records"]!r}')
+                for record_path in worker['records']:
+                    if record_path not in completed_records:
+                        message='search subprocess ended before record completion'
+                        with lock:
+                            completed_records.add(record_path)
+                            if record_path not in errors_by_record:
+                                errors_by_record.setdefault(record_path,[]).append(message)
+                                errors.append(f'{record_path}: {message}')
+                                self.search_errors=list(errors)
+                            update_progress_locked()
+            except Exception as worker_error:
+                add_error(f'search worker failed for {worker["records"]!r}: {worker_error}')
+                for record_path in worker['records']:
+                    with lock:
+                        completed_records.add(record_path)
+                        errors_by_record.setdefault(record_path,[]).append(str(worker_error))
+                        update_progress_locked()
+            finally:
+                if process is not None:
+                    try:
+                        if process.stdout and not process.stdout.closed:
+                            process.stdout.close()
+                    except Exception as close_error:
+                        self.log.warning(
+                            'could not close search subprocess stdout: %s',close_error,
+                        )
+                    if process.poll() is None:
+                        try:
+                            process.wait(timeout=1)
+                        except Exception as wait_error:
+                            self.log.warning(
+                                'search subprocess did not stop after stdout closed: %s',
+                                wait_error,
+                            )
+                            process.kill()
+                            process.wait()
 
-            self.total_search_progress = sum(total_progress)
-            self.find_res_quant = sum([len(record.find_results) for record in records_to_process])
+        try:
+            self.info_line=f'Searching with {worker_count} subprocesses ...'
+            for worker in workers:
+                worker['thread']=Thread(target=run_worker,args=(worker,),daemon=True)
+                try:
+                    worker['thread'].start()
+                except Exception as start_error:
+                    message=f'could not start search worker: {start_error}'
+                    add_error(message)
+                    with lock:
+                        for record_path in worker['records']:
+                            completed_records.add(record_path)
+                            errors_by_record.setdefault(record_path,[]).append(message)
+                        update_progress_locked()
 
-            if running==0 and waiting==0:
-                break
+            while any(
+                worker['thread'] is not None and worker['thread'].is_alive()
+                for worker in workers
+            ):
+                if self.abort_action:
+                    self.info_line='Aborting search ...'
+                    for worker in workers:
+                        process=worker['process']
+                        if process is not None and not worker['signal_sent']:
+                            if not send_signal(process,worker['comm_dir']):
+                                add_error(
+                                    f'could not signal search subprocess for {worker["records"]!r}'
+                                )
+                            worker['signal_sent']=True
+                with lock:
+                    update_progress_locked()
+                sleep(0.05)
 
-            sleep(0.1)
-        #####################################################
-        #for record in records_to_process:
-            #record.find_results_tuples_set = {result[0] for result in record.find_results}
-            #record.find_results_tuples_set = set(record.find_results)
+            for worker in workers:
+                worker['thread'].join()
+        finally:
+            for worker in workers:
+                cleanup_comm_dir(worker['comm_dir'])
 
-        for record_nr,info in enumerate(info_list):
-            self.log.info(f'got info for record:{record_nr}')
-            for info_line in info:
-                self.log.info(info_line)
-            self.log.info('')
-
-        for subprocess_combo in jobs.values():
-            if subprocess_combo[0]==1:
-                subprocess_combo[1].join()
-
+        self.search_errors=list(errors)
+        if self.abort_action:
+            self.info_line='Search aborted.'
+        elif errors:
+            self.info_line=f'Search completed with {len(errors)} error(s).'
+        else:
+            self.info_line='Search completed.'
         return True

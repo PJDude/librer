@@ -387,6 +387,7 @@ class GuiDialogsMixin:
             ##############
             self.scan_button = Button(dialog.area_buttons,width=12,text=STR("Scan"),compound='left',command=self.scan_wrapper,underline=0)
             self.scan_button.pack(side='right',padx=4,pady=4)
+            dialog.default_action=self.scan_button.invoke
             self.widget_tooltip(self.scan_button,STR('Start scanning.\n\nIf any Custom Data Extractor is enabled it will be executed\nwith every file that meets its criteria (mask & size).'))
 
             self.scan_cancel_button = Button(dialog.area_buttons,width=12,text=STR("Cancel"),command=self.scan_dialog_hide_wrapper)
@@ -833,7 +834,9 @@ class GuiDialogsMixin:
             self.widget_tooltip(repack_compression_scale,repack_compression_tooltip)
             self.widget_tooltip(repack_compression_value,repack_compression_tooltip)
 
-            Button(self.repack_dialog.area_buttons, text=STR('Proceed'), width=14 , command= self.repack_to_local).pack(side='left', anchor='n',padx=5,pady=5)
+            self.repack_proceed_button=Button(self.repack_dialog.area_buttons, text=STR('Proceed'), width=14 , command= self.repack_to_local)
+            self.repack_proceed_button.pack(side='left', anchor='n',padx=5,pady=5)
+            self.repack_dialog.default_action=self.repack_proceed_button.invoke
             Button(self.repack_dialog.area_buttons, text=STR('Close'), width=14, command=self.repack_dialog.hide ).pack(side='right', anchor='n',padx=5,pady=5)
 
             self.repack_dialog_created = True
@@ -896,7 +899,9 @@ class GuiDialogsMixin:
             self.widget_tooltip(cathy_compression_scale,import_compression_tooltip)
             self.widget_tooltip(cathy_compression_value,import_compression_tooltip)
 
-            Button(self.cathy_import_dialog.area_buttons, text=STR('Proceed'), width=14 , command= self.cathy_import_to_local).pack(side='left', anchor='n',padx=5,pady=5)
+            self.cathy_import_proceed_button=Button(self.cathy_import_dialog.area_buttons, text=STR('Proceed'), width=14 , command=self.cathy_import_to_local)
+            self.cathy_import_proceed_button.pack(side='left', anchor='n',padx=5,pady=5)
+            self.cathy_import_dialog.default_action=self.cathy_import_proceed_button.invoke
             Button(self.cathy_import_dialog.area_buttons, text=STR('Close'), width=14, command=self.cathy_import_dialog.hide ).pack(side='right', anchor='n',padx=5,pady=5)
 
             self.cathy_import_dialog_created = True
@@ -960,7 +965,9 @@ class GuiDialogsMixin:
             self.widget_tooltip(wii_compression_scale,import_compression_tooltip)
             self.widget_tooltip(wii_compression_value,import_compression_tooltip)
 
-            Button(self.wii_import_dialog.area_buttons, text=STR('Proceed'), width=14 , command= self.wii_import_to_local).pack(side='left', anchor='n',padx=5,pady=5)
+            self.wii_import_proceed_button=Button(self.wii_import_dialog.area_buttons, text=STR('Proceed'), width=14 , command=self.wii_import_to_local)
+            self.wii_import_proceed_button.pack(side='left', anchor='n',padx=5,pady=5)
+            self.wii_import_dialog.default_action=self.wii_import_proceed_button.invoke
             Button(self.wii_import_dialog.area_buttons, text=STR('Close'), width=14, command=self.wii_import_dialog.hide ).pack(side='right', anchor='n',padx=5,pady=5)
 
             self.wii_import_dialog_created = True
@@ -1103,7 +1110,7 @@ class GuiDialogsMixin:
             self.widget_tooltip(self.column_time_cb,STR('Show or hide the modified-time column\nin the record list.'))
 
             self.column_size_var = BooleanVar()
-            self.column_size_cb = Checkbutton(general_options_frame,text=' ' + STR('Show \'Scanned size\' column'),variable=self.column_size_var,command=self.settings_columns_preview)
+            self.column_size_cb = Checkbutton(general_options_frame,text=' ' + STR("Show 'Size' column"),variable=self.column_size_var,command=self.settings_columns_preview)
             self.column_size_cb.grid(row=4,column=0,sticky='news',padx=4,pady=4)
             self.widget_tooltip(self.column_size_cb,STR('Show or hide the total size of files found during scanning.'))
 
@@ -1271,7 +1278,9 @@ class GuiDialogsMixin:
             bfr=self.settings_dialog.area_buttons
 
             Button(bfr, text=STR('Set defaults'),width=16, command=self.settings_reset).pack(side='left', anchor='n',padx=5,pady=5)
-            Button(bfr, text='OK', width=16, command=self.settings_ok ).pack(side='left', anchor='n',padx=5,pady=5,fill='both')
+            self.settings_ok_button=Button(bfr, text='OK', width=16, command=self.settings_ok)
+            self.settings_ok_button.pack(side='left', anchor='n',padx=5,pady=5,fill='both')
+            self.settings_dialog.default_action=self.settings_ok_button.invoke
             self.cancel_button=Button(bfr, text=STR('Cancel'), width=16 ,command=self.settings_cancel )
             self.cancel_button.pack(side='right', anchor='n',padx=5,pady=5)
 
@@ -1455,7 +1464,7 @@ class GuiDialogsMixin:
                     columns=('#0',)+tuple(widget['columns'])
                     tree_heading_keys={
                         '#0':'Name',
-                        'size_h':'Scanned size',
+                        'size_h':'Size',
                         'ctime_h':'Time',
                         'free_h':'Free',
                         'record_size_h':'Rec size',
@@ -1895,11 +1904,9 @@ class GuiDialogsMixin:
             (find_range_frame := LabelFrame(sfdma,text=STR('Search range'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=0,column=0,sticky='news',padx=4,pady=4)
             self.find_range_cb1 = Radiobutton(find_range_frame,text=' ' + STR('Selected record / group'),variable=self.find_range_all,value=False,command=self.find_mod)
             self.find_range_cb1.grid(row=0, column=0, sticky='news',padx=4,pady=4)
-            self.find_range_cb1.bind('<Return>', lambda event : self.find_items())
 
             find_range_cb2 = Radiobutton(find_range_frame,text=' ' + STR('All records'),variable=self.find_range_all,value=True,command=self.find_mod)
             find_range_cb2.grid(row=0, column=1, sticky='news',padx=4,pady=4)
-            find_range_cb2.bind('<Return>', lambda event : self.find_items())
 
             find_range_frame.grid_columnconfigure( 0, weight=1)
             find_range_frame.grid_columnconfigure( 1, weight=1)
@@ -1907,11 +1914,9 @@ class GuiDialogsMixin:
             (type_frame := LabelFrame(sfdma,text=STR('Kind'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=1,column=0,sticky='news',padx=4,pady=4)
             self.type_folder_cb = Checkbutton(type_frame,text=' ' + STR('Folders'),variable=self.type_folders_var,command=lambda : self.find_mod('folders'))
             self.type_folder_cb.grid(row=0, column=0, sticky='news',padx=4,pady=4)
-            self.type_folder_cb.bind('<Return>', lambda event : self.find_items())
 
             type_files_cb = Checkbutton(type_frame,text=' ' + STR('Files'),variable=self.type_files_var,command=lambda : self.find_mod('files'))
             type_files_cb.grid(row=1, column=0, sticky='news',padx=4,pady=4)
-            type_files_cb.bind('<Return>', lambda event : self.find_items())
 
             type_frame.grid_columnconfigure( 0, weight=1)
 
@@ -1919,22 +1924,18 @@ class GuiDialogsMixin:
 
             r_dont = Radiobutton(find_filename_frame,text= ' ' + STR("Don't use this criterion"),variable=self.find_filename_search_kind_var,value='dont',command=self.find_mod,width=30)
             r_dont.grid(row=0, column=0, sticky='news',padx=4,pady=4)
-            r_dont.bind('<Return>', lambda event : self.find_items())
 
             #Radiobutton(find_filename_frame,text="files with error on access",variable=self.find_filename_search_kind_var,value='error',command=self.find_mod)
             #.grid(row=1, column=0, sticky='news',padx=4,pady=4)
 
             regexp_radio_name=Radiobutton(find_filename_frame,text=' ' + STR("By regular expression"),variable=self.find_filename_search_kind_var,value='regexp',command=self.find_mod)
             regexp_radio_name.grid(row=2, column=0, sticky='news',padx=4,pady=4)
-            regexp_radio_name.bind('<Return>', lambda event : self.find_items())
 
             glob_radio_name=Radiobutton(find_filename_frame,text=' ' + STR("By glob pattern"),variable=self.find_filename_search_kind_var,value='glob',command=self.find_mod)
             glob_radio_name.grid(row=3, column=0, sticky='news',padx=4,pady=4)
-            glob_radio_name.bind('<Return>', lambda event : self.find_items())
 
             fuzzy_radio_name=Radiobutton(find_filename_frame,text=' ' + STR("By fuzzy match"),variable=self.find_filename_search_kind_var,value='fuzzy',command=self.find_mod)
             fuzzy_radio_name.grid(row=4, column=0, sticky='news',padx=4,pady=4)
-            fuzzy_radio_name.bind('<Return>', lambda event : self.find_items())
 
             regexp_tooltip = STR("Regular expression") + "\n"
             regexp_tooltip_name = STR('Checked on the file or folder name.')
@@ -1985,39 +1986,30 @@ class GuiDialogsMixin:
 
             r_dont2 = Radiobutton(find_cd_frame,text=' ' + STR("Don't use this criterion"),variable=self.find_cd_search_kind_var,value='dont',command=self.find_mod,width=30)
             r_dont2.grid(row=0, column=0, sticky='news',padx=4,pady=4)
-            r_dont2.bind('<Return>', lambda event : self.find_items())
 
             r_without = Radiobutton(find_cd_frame,text=' ' + STR("No Custom Data"),variable=self.find_cd_search_kind_var,value='without',command=self.find_mod)
             r_without.grid(row=1, column=0, sticky='news',padx=4,pady=4)
-            r_without.bind('<Return>', lambda event : self.find_items())
 
             r_correct = Radiobutton(find_cd_frame,text=' ' + STR("Any correct Custom Data"),variable=self.find_cd_search_kind_var,value='any',command=self.find_mod)
             r_correct.grid(row=2, column=0, sticky='news',padx=4,pady=4)
-            r_correct.bind('<Return>', lambda event : self.find_items())
 
             r_error = Radiobutton(find_cd_frame,text=' ' + STR("Error on CD extraction"),variable=self.find_cd_search_kind_var,value='error',command=self.find_mod)
             r_error.grid(row=3, column=0, sticky='news',padx=4,pady=4)
-            r_error.bind('<Return>', lambda event : self.find_items())
 
             r_error_empty = Radiobutton(find_cd_frame,text=' ' + STR("No CD extracted (empty value)"),variable=self.find_cd_search_kind_var,value='empty',command=self.find_mod)
             r_error_empty.grid(row=4, column=0, sticky='news',padx=4,pady=4)
-            r_error_empty.bind('<Return>', lambda event : self.find_items())
 
             r_error_empty = Radiobutton(find_cd_frame,text=' ' + STR("CD extraction aborted"),variable=self.find_cd_search_kind_var,value='aborted',command=self.find_mod)
             r_error_empty.grid(row=5, column=0, sticky='news',padx=4,pady=4)
-            r_error_empty.bind('<Return>', lambda event : self.find_items())
 
             regexp_radio_cd = Radiobutton(find_cd_frame,text=' ' + STR("By regular expression"),variable=self.find_cd_search_kind_var,value='regexp',command=self.find_mod)
             regexp_radio_cd.grid(row=6, column=0, sticky='news',padx=4,pady=4)
-            regexp_radio_cd.bind('<Return>', lambda event : self.find_items())
 
             glob_radio_cd = Radiobutton(find_cd_frame,text=' ' + STR("By glob pattern"),variable=self.find_cd_search_kind_var,value='glob',command=self.find_mod)
             glob_radio_cd.grid(row=7, column=0, sticky='news',padx=4,pady=4)
-            glob_radio_cd.bind('<Return>', lambda event : self.find_items())
 
             fuzzy_radio_cd = Radiobutton(find_cd_frame,text=' ' + STR("By fuzzy match"),variable=self.find_cd_search_kind_var,value='fuzzy',command=self.find_mod)
             fuzzy_radio_cd.grid(row=8, column=0, sticky='news',padx=4,pady=4)
-            fuzzy_radio_cd.bind('<Return>', lambda event : self.find_items())
 
             self.find_cd_regexp_entry = Entry(find_cd_frame,textvariable=self.find_cd_regexp_var,validate="key")
             self.find_cd_glob_entry = Entry(find_cd_frame,textvariable=self.find_cd_glob_var,validate="key")
@@ -2098,6 +2090,7 @@ class GuiDialogsMixin:
 
             self.search_butt = Button(self.find_dialog.area_buttons, text=STR('Search'), width=14, command=self.find_items )
             self.search_butt.pack(side='left', anchor='n',padx=5,pady=5)
+            self.find_dialog.default_action=self.search_butt.invoke
             self.clear_res_butt = Button(self.find_dialog.area_buttons, text=STR('Clear results'), width=14, command=self.clear_results_search, state='disabled' )
             self.clear_res_butt.pack(side='left', anchor='n',padx=5,pady=5)
             self.search_show_butt = Button(self.find_dialog.area_buttons, text=STR('Show results'), width=14, command=self.find_show_results, state='disabled' )
@@ -2163,8 +2156,6 @@ class GuiDialogsMixin:
 
             results_tree.bind('<ButtonPress-1>', self.tree_on_mouse_button_press_search_results)
             results_tree.bind('<Double-Button-1>', self.double_left_button_results_tree)
-            results_tree.bind('<Return>', self.return_results_tree)
-            results_tree.bind('<KP_Enter>', self.return_results_tree)
 
             self.REAL_SORT_COLUMN_INDEX_RESULTS={
                 display_column:self.results_tree['columns'].index(
@@ -2179,6 +2170,7 @@ class GuiDialogsMixin:
             results_tree.configure(yscrollcommand=self.results_tree_scrollbar_set)
 
             self.search_results_dialog.focus=results_tree
+            self.search_results_dialog.default_action=self.return_results_tree
 
             self.results_tree_scrollbar.pack(side='right',fill='y',expand=0)
 
@@ -2269,6 +2261,7 @@ class GuiDialogsMixin:
 
             self.about_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,'',pre_show=self.pre_show,post_close=self.post_close)
             self.about_dialog.geometry_key='about'
+            self.about_dialog.default_action=self.about_dialog.hide
 
             original_pre_show = self.about_dialog.pre_show
             original_post_close = self.about_dialog.post_close
@@ -2365,6 +2358,7 @@ class GuiDialogsMixin:
 
             self.license_dialog=GenericDialog(self.main,(self.ico_license,self.ico_license),self.bg_color,'',pre_show=self.pre_show,post_close=self.post_close,min_width=800,min_height=520)
             self.license_dialog.geometry_key='license'
+            self.license_dialog.default_action=self.license_dialog.hide
 
             frame1 = LabelFrame(self.license_dialog.area_main,text='',bd=2,bg=self.bg_color,takefocus=False)
             frame1.grid(row=0,column=0,sticky='news',padx=4,pady=4)

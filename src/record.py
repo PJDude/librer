@@ -115,6 +115,16 @@ def parse_args(ver):
     search_parser.add_argument('file',metavar='RECORD_PATH',help=_tr('record to search'))
     search_parser.add_argument('comm_dir',metavar='COMM_DIR',help=_tr('directory containing librer.search.json and the abort signal'))
 
+    search_batch_parser=commands.add_parser(
+        'search-batch',
+        help=_tr('search multiple Librer records in one process'),
+        description=_tr('Search records sequentially using parameters and record paths from the communication directory.'),
+        usage='%(prog)s COMM_DIR',
+        formatter_class=RawTextHelpFormatter,
+        epilog=f'{_tr("Example:")}\n  record search-batch /tmp/librer-search-worker',
+    )
+    search_batch_parser.add_argument('comm_dir',metavar='COMM_DIR',help=_tr('directory containing librer.search.json and the abort signal'))
+
     decode_parser=commands.add_parser(
         'decode',
         help=_tr('convert a record into readable JSON'),
@@ -336,6 +346,202 @@ def caretaker(signal_file):
 
 def print_info(*args):
     print('#',*args)
+
+def search_parameters_from_dict(search_dict):
+    size_min=search_dict['size_min']
+    size_max=search_dict['size_max']
+    timestamp_min=search_dict['t_min']
+    timestamp_max=search_dict['t_max']
+    filename_search_kind=search_dict['find_filename_search_kind']
+    name_expr=search_dict['name_expr']
+    name_case_sens=search_dict['name_case_sens']
+    cd_search_kind=search_dict['find_cd_search_kind']
+    cd_expr=search_dict['cd_expr']
+    cd_case_sens=search_dict['cd_case_sens']
+    filename_fuzzy_threshold=float(search_dict['filename_fuzzy_threshold'])
+    cd_fuzzy_threshold=float(search_dict['cd_fuzzy_threshold'])
+    type_folders=bool(search_dict['type_folders'])
+    type_files=bool(search_dict['type_files'])
+
+    if filename_search_kind=='regexp':
+        if error:=test_regexp(name_expr):
+            raise ValueError(f'filename regular expression error: {error}')
+        compiled_name=re_compile(name_expr)
+        name_func_to_call=lambda value: compiled_name.match(value)
+        name_search_kind='regexp'
+    elif filename_search_kind=='glob':
+        flags=0 if name_case_sens else IGNORECASE
+        compiled_name=re_compile(translate(name_expr),flags)
+        name_func_to_call=lambda value: compiled_name.match(value)
+        name_search_kind='glob'
+    elif filename_search_kind=='fuzzy':
+        name_func_to_call=lambda value: bool(
+            SequenceMatcher(None,name_expr,value).ratio()>filename_fuzzy_threshold
+        )
+        name_search_kind='fuzzy'
+    elif filename_search_kind=='error':
+        name_func_to_call=None
+        name_search_kind='error'
+    else:
+        name_func_to_call=None
+        name_search_kind='dont'
+
+    if cd_search_kind=='regexp':
+        if error:=test_regexp(cd_expr):
+            raise ValueError(f'custom data regular expression error: {error}')
+        compiled_cd=re_compile(cd_expr,MULTILINE|DOTALL)
+        cd_func_to_call=lambda value: compiled_cd.match(value)
+    elif cd_search_kind=='glob':
+        flags=MULTILINE|DOTALL
+        if not cd_case_sens:
+            flags|=IGNORECASE
+        compiled_cd=re_compile(translate(cd_expr),flags)
+        cd_func_to_call=lambda value: compiled_cd.match(value)
+    elif cd_search_kind=='fuzzy':
+        cd_func_to_call=lambda value: bool(
+            SequenceMatcher(None,cd_expr,value).ratio()>cd_fuzzy_threshold
+        )
+    else:
+        cd_func_to_call=None
+
+    return (
+        size_min,size_max,timestamp_min,timestamp_max,
+        name_search_kind,name_func_to_call,
+        cd_search_kind,cd_func_to_call,type_folders,type_files,
+    )
+
+def emit_search_event(event):
+    print_func({'protocol':1,**event},True)
+
+def search_one_record(record_path,search_parameters):
+    record=LibrerRecord()
+    error=None
+    aborted=False
+    try:
+        load_error=record.load(record_path)
+        if load_error:
+            raise ValueError(f'load error: {load_error}')
+        if not record.decompress_filestructure():
+            raise ValueError('cannot decompress record filesystem')
+
+        total=len(record.fs_names)
+        emit_search_event({
+            'type':'record-start',
+            'record':record_path,
+            'total':total,
+        })
+
+        size_min,size_max,timestamp_min,timestamp_max,name_search_kind,name_func_to_call,cd_search_kind,cd_func_to_call,type_folders,type_files=search_parameters
+
+        if cd_search_kind!='dont' and not record.decompressed_customdata:
+            record.decompress_customdata()
+
+        def emit_result(result):
+            if len(result)>1:
+                progress,index,size,mtime,path_tuple=result
+                emit_search_event({
+                    'type':'result',
+                    'record':record_path,
+                    'progress':progress,
+                    'index':index,
+                    'size':size,
+                    'mtime':mtime,
+                    'path':path_tuple,
+                })
+
+        def emit_progress(current,current_total):
+            emit_search_event({
+                'type':'progress',
+                'record':record_path,
+                'current':current,
+                'total':current_total,
+            })
+
+        aborted=record.find_items(
+            emit_result,
+            size_min,size_max,
+            timestamp_min,timestamp_max,
+            name_search_kind,name_func_to_call,
+            cd_search_kind,cd_func_to_call,
+            type_folders,type_files,
+            print_info,
+            progress_callback=emit_progress,
+            cancel_check=lambda:bool(abort_list[0]),
+        )
+    except Exception as search_error:
+        error=str(search_error)
+    finally:
+        if record.decompressed_customdata:
+            try:
+                record.unload_customdata()
+            except Exception as unload_error:
+                error=error or f'custom data unload error: {unload_error}'
+        if record.decompressed_filestructure:
+            try:
+                record.unload_filestructure()
+            except Exception as unload_error:
+                error=error or f'filesystem unload error: {unload_error}'
+
+    if error:
+        emit_search_event({
+            'type':'record-error',
+            'record':record_path,
+            'message':error,
+        })
+    emit_search_event({
+        'type':'record-done',
+        'record':record_path,
+        'success':error is None,
+        'aborted':aborted or bool(abort_list[0]),
+        'message':error,
+    })
+    return error,aborted
+
+def run_search_batch(comm_dir):
+    try:
+        with open(path_join(comm_dir,SEARCH_DAT_FILE),'r') as search_file:
+            search_dict=json_load(search_file)
+        record_paths=search_dict.get('records')
+        if not isinstance(record_paths,list) or any(
+            not isinstance(record_path,str) or not record_path
+            for record_path in record_paths
+        ):
+            raise ValueError('search request must contain a list of record paths')
+        search_parameters=search_parameters_from_dict(search_dict)
+    except Exception as request_error:
+        message=f'search request error: {request_error}'
+        emit_search_event({'type':'error','message':message})
+        emit_search_event({
+            'type':'done',
+            'success':False,
+            'aborted':bool(abort_list[0]),
+            'message':message,
+        })
+        return 2
+
+    errors=[]
+    for record_path in record_paths:
+        if abort_list[0]:
+            emit_search_event({
+                'type':'record-done',
+                'record':record_path,
+                'success':False,
+                'aborted':True,
+                'message':None,
+            })
+            continue
+        error,_aborted=search_one_record(record_path,search_parameters)
+        if error:
+            errors.append((record_path,error))
+
+    aborted=bool(abort_list[0])
+    emit_search_event({
+        'type':'done',
+        'success':not errors and not aborted,
+        'aborted':aborted,
+        'errors':len(errors),
+    })
+    return 2 if errors else 0
 
 def proper_exit(code):
     stdout_data_queue_append( (True,True) )
@@ -1090,6 +1296,9 @@ if __name__ == "__main__":
             },True)
             exit_code=2
         proper_exit(exit_code)
+
+    elif args.command == 'search-batch':
+        proper_exit(run_search_batch(comm_dir))
 
     elif args.command == 'search':
         #####################################################################

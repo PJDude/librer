@@ -242,9 +242,11 @@ def send_signal(subproc,temp_dir,kind=0):
             tsf.write(str(kind))
 
         os_replace(temp_signal_file, signal_file)
+        return True
 
     except Exception as se:
         print(f'subprocess signal error: {se}')
+        return False
 
 def kill_subprocess( subproc,print_func=lambda x,force=None : print(x) ):
     try:

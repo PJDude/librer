@@ -624,13 +624,20 @@ class GuiRecordsMixin:
                 return False
 
         record_item=self.record_to_item[record_to_delete]
-        self.tree.delete(record_item)
+        tree=self.tree
+        previous_visible_items=[
+            item for item in self.get_visible_items()
+            if item
+        ]
+        tree.delete(record_item)
 
         group=librer_core.get_record_group(record_to_delete)
         size=record_to_delete.header.scanned_size
 
         del self.record_to_item[record_to_delete]
         del self.item_to_record[record_item]
+        self.item_to_data_index.pop(record_item,None)
+        self.purify_items_cache()
 
         res=librer_core.delete_record(record_to_delete)
         l_info(f'deleted file:{res}')
@@ -639,25 +646,17 @@ class GuiRecordsMixin:
             self.group_to_size_sum[group]-=size
             self.single_group_update_size(group)
 
-            if not new_record_par:
-                if group_item:=self.group_to_item[group]:
-                    self.select_and_focus(group_item)
-                    self.tree.focus(group_item)
-                    self.wrapped_see(group_item)
-                    self.tree_on_select()
-
         self.find_clear()
         self.status_record.configure(image=self.ico_empty,text='---',compound='left')
 
-        if remaining_items:=self.tree.get_children():
-            if not new_record_par:
-                if item:=remaining_items[0]:
-                    self.tree.focus(item)
-                    self.tree_on_select()
+        replacement_item=(
+            self.record_to_item.get(new_record_par)
+            if new_record_par else None
+        )
+        if replacement_item and tree.exists(replacement_item):
+            self.focus_tree_item(replacement_item)
         else:
-            self.sel_item=None
-
-        self.tree.focus_set()
+            self.focus_nearest_tree_item(record_item,previous_visible_items)
         self.update_records_stats()
         return True
     def delete_action(self):
@@ -763,7 +762,7 @@ class GuiRecordsMixin:
             self.scan_label_entry_var.set(prop_label)
             self.set_scan_label_entry_values()
 
-        dialog.show()
+        dialog.show(defer_updates=True)
     def set_dev_to_scan_menu(self):
         self.drives_menu.delete(0,'end')
 
@@ -1078,6 +1077,7 @@ class GuiRecordsMixin:
                 'sizes':{},
                 'error':None,
             }
+            preview_record=None
             try:
                 record_path=request['record_path']
                 record_mtime_ns=request['record_mtime_ns']
@@ -1102,6 +1102,16 @@ class GuiRecordsMixin:
                     raise RuntimeError('Record changed during Custom Data size calculation.')
             except Exception as exc:
                 result['error']=str(exc)
+            finally:
+                if preview_record is not None and preview_record.decompressed_customdata:
+                    try:
+                        preview_record.unload_customdata()
+                    except Exception as exc:
+                        result['error']=result['error'] or (
+                            f'cannot unload Custom Data size worker record: {exc}'
+                        )
+                item=None
+                preview_record=None
 
             self.customdata_item_size_results.put(result)
     def _request_customdata_item_sizes(self,record,indices):
@@ -1150,6 +1160,8 @@ class GuiRecordsMixin:
                 break
             self.customdata_item_size_pending.discard(result['key'])
             record=result['record']
+            if not record.decompressed_filestructure:
+                continue
             sizes=getattr(record,'_customdata_item_sizes',None)
             if not isinstance(sizes,dict):
                 sizes={}
@@ -1971,6 +1983,9 @@ class GuiRecordsMixin:
 
             record.unload_filestructure()
             record.unload_customdata()
+            customdata_item_sizes=getattr(record,'_customdata_item_sizes',None)
+            if isinstance(customdata_item_sizes,dict):
+                customdata_item_sizes.clear()
 
             self_tree.insert(record_item,'end',text='dummy') #dummy_sub_item
             self_tree.set(record_item,'opened','0')

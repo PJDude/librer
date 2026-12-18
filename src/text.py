@@ -2097,14 +2097,6 @@ class LANGUAGES:
             'it': 'Dimensione',
             'fr': 'Taille'
         },
-        'Scanned size': {
-            'pl': 'Rozmiar danych',
-            'es': 'Tamaño escaneado',
-            'ru': 'Размер данных',
-            'de': 'Erfasste Größe',
-            'it': 'Dimensione scansionata',
-            'fr': 'Taille analysée'
-        },
         'Start scanning.\n\nIf any Custom Data Extractor is enabled it will be executed\nwith every file that meets its criteria (mask & size).': {
             'pl': 'Rozpocznij skanowanie.\n\nJeśli włączony jest dowolny Ekstraktor Danych, zostanie on uruchomiony\nz każdym plikiem spełniającym jego kryteria (maska i rozmiar)',
             'es': 'Iniciar escaneo.\n\nSi algún extractor de datos del usuario está habilitado, se ejecutará\ncon cada archivo que cumpla con sus criterios (máscara y tamaño).',
@@ -3271,13 +3263,13 @@ class LANGUAGES:
             'it': 'Chiedi prima di sostituire i record con lo stesso percorso scansionato',
             'fr': 'Demander avant de remplacer les enregistrements ayant le même chemin analysé'
         },
-        "Show 'Scanned size' column": {
-            'pl': 'Pokaż kolumnę „Rozmiar danych”',
-            'es': 'Mostrar la columna «Tamaño escaneado»',
-            'ru': 'Показывать столбец «Размер данных»',
-            'de': 'Spalte „Erfasste Größe“ anzeigen',
-            'it': 'Mostra la colonna «Dimensione scansionata»',
-            'fr': 'Afficher la colonne « Taille analysée »'
+        "Show 'Size' column": {
+            'pl': 'Pokaż kolumnę „Rozmiar”',
+            'es': 'Mostrar la columna «Tamaño»',
+            'ru': 'Показывать столбец «Размер»',
+            'de': 'Spalte „Größe“ anzeigen',
+            'it': 'Mostra la colonna «Dimensione»',
+            'fr': 'Afficher la colonne « Taille »'
         },
         "Show 'Time' column": {
             'pl': 'Pokaż kolumnę „Czas”',

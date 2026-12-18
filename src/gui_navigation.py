@@ -1250,6 +1250,42 @@ class GuiNavigationMixin:
             self.visible_items=tuple(self.get_visible_items())
             self.visible_items_max_index = len(self.visible_items)-1
             self.visible_items_uptodate=True
+    def focus_tree_item(self,item):
+        tree=self.tree
+        if item and tree.exists(item):
+            self.select_and_focus(item)
+            tree.focus_set()
+            return True
+
+        self.sel_item=None
+        tree.focus('')
+        self.tree_on_select()
+        return False
+    def focus_nearest_tree_item(self,removed_item,previous_visible_items):
+        tree=self.tree
+        current_visible_items=[
+            item for item in self.get_visible_items()
+            if item and tree.exists(item)
+        ]
+        if not current_visible_items:
+            return self.focus_tree_item(None)
+
+        try:
+            removed_index=previous_visible_items.index(removed_item)
+        except ValueError:
+            removed_index=0
+
+        current_visible_set=set(current_visible_items)
+        candidates=[
+            (abs(index-removed_index),index<removed_index,index,item)
+            for index,item in enumerate(previous_visible_items)
+            if item in current_visible_set
+        ]
+        if candidates:
+            target=min(candidates)[-1]
+        else:
+            target=current_visible_items[min(removed_index,len(current_visible_items)-1)]
+        return self.focus_tree_item(target)
     def get_visible_items(self,item=""):
         self_tree_get_children = self.tree.get_children
         self_get_visible_items=self.get_visible_items
@@ -1257,6 +1293,49 @@ class GuiNavigationMixin:
             return [item] + [grandchild for child in self_tree_get_children(item) for grandchild in self_get_visible_items(child)]
         else:
             return [item]
+    def type_to_select_tree_node(self,char):
+        now=perf_counter()
+        previous_buffer=getattr(self,'tree_typeahead_buffer','')
+        previous_time=getattr(self,'tree_typeahead_time',0)
+        continuing=now-previous_time<=1.0
+        repeated_character=(
+            continuing
+            and previous_buffer
+            and len(set(previous_buffer.casefold()))==1
+            and previous_buffer.casefold()==char.casefold()*len(previous_buffer)
+        )
+
+        if not continuing or repeated_character:
+            search_text=char
+            search_after_current=True
+        else:
+            search_text=previous_buffer+char
+            search_after_current=False
+
+        self.tree_typeahead_buffer=search_text
+        self.tree_typeahead_time=now
+
+        tree=self.tree
+        visible_items=[item for item in self.get_visible_items() if item]
+        if not visible_items:
+            return False
+
+        current_item=tree.focus()
+        try:
+            current_index=visible_items.index(current_item)
+        except ValueError:
+            current_index=-1
+        start_index=max(0,current_index+int(search_after_current))
+        candidates=visible_items[start_index:]+visible_items[:start_index]
+        folded_search_text=search_text.casefold()
+
+        for item in candidates:
+            label=tree.item(item,'text')
+            if isinstance(label,str) and label.casefold().startswith(folded_search_text):
+                self.see_direction=1
+                self.select_and_focus(item)
+                return True
+        return False
     def get_next_index(self,index,offset,max_val):
         res=index+offset
         return max_val if res>max_val else res
@@ -1426,6 +1505,16 @@ class GuiNavigationMixin:
             try:
                 item=tree.focus()
                 key=event.keysym
+                event_char=getattr(event,'char','')
+                event_str=str(event)
+                has_typeahead_modifier=any(
+                    modifier in event_str
+                    for modifier in ('Control','Alt','Mod1','Mod5','Command')
+                )
+                if event_char and event_char.isprintable() and not has_typeahead_modifier:
+                    self.type_to_select_tree_node(event_char)
+                    return "break"
+                self.tree_typeahead_buffer=''
 
                 if key in ("Prior","Next"):
                     direction=self.KEY_DIRECTION[key]
@@ -1461,8 +1550,7 @@ class GuiNavigationMixin:
                     if next_item := self.get_next_visible_item(self.sel_item):
                         self.select_and_focus(next_item)
                         return "break"
-                elif key == "Return":
-                    event_str=str(event)
+                elif key in ("Return","KP_Enter"):
                     alt_pressed = ('0x20000' in event_str) if windows else ('Mod1' in event_str or 'Mod5' in event_str)
                     ctrl_pressed = 'Control' in event_str
                     shift_pressed = 'Shift' in event_str
@@ -1477,11 +1565,18 @@ class GuiNavigationMixin:
                             self.open_file()
                         return "break"
                     elif self.show_customdata():
-                        return
-                    else:
-                        item = tree.focus()
-                        self.open_item_with_update(item)
-                        tree.update()
+                        return "break"
+                    elif item and tree.get_children(item):
+                        if tree.item(item,"open"):
+                            tree.item(item,open=False)
+                            self.close_item(item)
+                        else:
+                            if tree.set(item,'opened')=='0':
+                                self.open_item(item)
+                            tree.item(item,open=True)
+                            self.visible_items_update()
+                            self.wrapped_see(item,True)
+                    return "break"
 
                 elif key == "Alt_L":
                     return "break"
@@ -1498,15 +1593,16 @@ class GuiNavigationMixin:
                                 return "break"
 
                 elif key == "Right":
-                    if tree.get_children(self.sel_item):
-                        tree.item(self.sel_item, open=True)
-                        self.open_item_with_update()
+                    if item and tree.get_children(item):
+                        if tree.set(item,'opened')=='0':
+                            self.open_item(item)
+                        if not tree.item(item,"open"):
+                            tree.item(item,open=True)
+                        self.visible_items_update()
                         self.see_direction=1
-                        self.select_and_focus(self.sel_item)
-
-                        return "break"
+                        self.select_and_focus(item)
+                    return "break"
                 elif key == "Q" or key == "q":
-                    event_str=str(event)
                     ctrl_pressed = 'Control' in event_str
                     if ctrl_pressed:
                         self.exit()
@@ -1691,6 +1787,10 @@ class GuiNavigationMixin:
         tree = self.tree
         item=tree.focus()
         if tree.tag_has(self.GROUP,item):
+            previous_visible_items=[
+                visible_item for visible_item in self.get_visible_items()
+                if visible_item
+            ]
             values = tree.item(item,'values')
             if values:
                 group=values[0]
@@ -1713,16 +1813,12 @@ class GuiNavigationMixin:
                     else:
                         print(f'zombie record filename: {record_filename}')
 
-                tree.delete(self.group_to_item[group])
-
-                if children := tree.get_children():
-                    item = children[0]
-                    self.tree.focus(item)
-                    self.tree_item_focused(item)
-                else:
-                    self.tree_on_select()
+                group_item=self.group_to_item.pop(group)
+                tree.delete(group_item)
+                self.group_to_size_sum.pop(group,None)
 
                 self.find_clear()
+                self.focus_nearest_tree_item(group_item,previous_visible_items)
     def remove_from_group(self):
         record = self.current_record
 
@@ -1743,6 +1839,7 @@ class GuiNavigationMixin:
             self.find_clear()
 
             self.column_sort(self.tree)
+            self.focus_tree_item(self.record_to_item[record])
     @logwrapper
     def assign_to_group(self):
         if self.current_record:
@@ -1789,12 +1886,11 @@ class GuiNavigationMixin:
                         self.single_group_update_size(group)
 
                         self.open_item_with_update(group_item)
-                        self.tree.focus(record_item)
-                        self.wrapped_see(record_item)
 
                         self.find_clear()
 
                         self.column_sort(self.tree)
+                        self.focus_tree_item(record_item)
     @logwrapper
     def column_sort_click(self, tree, colname):
         prev_colname,prev_sort_index,prev_is_numeric,prev_reverse,prev_group_code,prev_dir_code,prev_non_dir_code = self.column_sort_last_params
@@ -1873,6 +1969,7 @@ class GuiNavigationMixin:
     @restore_status_line
     @block_and_log
     def column_sort(self, tree):
+        focused_item=tree.focus()
         self.status('Sorting...')
         self.find_result_navigation_order = None
         colname,sort_index,is_numeric,reverse,group_code,dir_code,non_dir_code = self.column_sort_last_params
@@ -1882,6 +1979,8 @@ class GuiNavigationMixin:
 
         tree.update()
         self.visible_items_uptodate=False
+        if tree is self.tree and focused_item and tree.exists(focused_item):
+            self.focus_tree_item(focused_item)
     def column_sort_set_arrow(self, tree):
         colname,sort_index,is_numeric,reverse,group_code,dir_code,non_dir_code = self.column_sort_last_params
         tree.heading(colname, text=self.org_label[colname] + ' ' + str('\u25BC' if reverse else '\u25B2') )

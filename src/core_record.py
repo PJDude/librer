@@ -1424,16 +1424,22 @@ class LibrerRecord:
             name_search_kind,name_func_to_call,
             cd_search_kind,cd_func_to_call,
             type_folders,type_files,
-            print_info_fn):
+            print_info_fn,
+            progress_callback=None,
+            cancel_check=None):
 
         self.decompress_filestructure()
 
         search_progress = 0
+        total_items = len(self.fs_names)
+        last_progress_report = perf_counter()
+        search_aborted = False
 
         if cd_search_kind!='dont':
             self.decompress_customdata()
 
         LUT_decode_loc = LUT_decode
+        perf_counter_loc = perf_counter
 
         use_size = bool(size_min or size_max)
         use_timestamp = bool(timestamp_min or timestamp_max)
@@ -1465,8 +1471,17 @@ class LibrerRecord:
 
         self_index_to_path_tuple = self.index_to_path_tuple
         for index,(name,code,size,mtime,parent) in enumerate(zip(self.fs_names,self.fs_codes,self.fs_sizes,self.fs_times,self.fs_parents)):
+            if cancel_check and cancel_check():
+                search_aborted = True
+                break
+
             cd_nr=self.cd_indexes.get(index)
             search_progress +=1
+            if progress_callback:
+                now=perf_counter_loc()
+                if search_progress%512==0 or now-last_progress_report>=0.2:
+                    progress_callback(search_progress,total_items)
+                    last_progress_report=now
 
             is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode_loc[code]
 
@@ -1577,7 +1592,10 @@ class LibrerRecord:
 
                 print_func( (search_progress,index,size,mtime,self_index_to_path_tuple(index) ) )
 
+        if progress_callback:
+            progress_callback(search_progress,total_items)
         print_func( (search_progress,) )
+        return search_aborted
 
     def find_items_postroces_and_sort(self,what,reverse):
         self_find_results=self.find_results
@@ -2204,7 +2222,12 @@ class LibrerRecord:
 
     def unload_filestructure(self):
         self.decompressed_filestructure = False
-        del self.filestructure
+        for attribute_name in (
+            'fs_names','fs_codes','fs_sizes','fs_times','fs_parents',
+            'fs_children','cd_indexes','filenames',
+        ):
+            if hasattr(self,attribute_name):
+                delattr(self,attribute_name)
         gc_collect()
         self.filestructure = ()
         self.prepare_info()
@@ -2233,7 +2256,8 @@ class LibrerRecord:
 
     def unload_customdata(self):
         self.decompressed_customdata = False
-        del self.customdata
+        if hasattr(self,'customdata'):
+            del self.customdata
         gc_collect()
         self.customdata = []
         self.prepare_info()

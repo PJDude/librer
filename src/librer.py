@@ -770,7 +770,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self_org_label = self.org_label = {}
 
         self_org_label['#0']=STR('Name')
-        self_org_label['size_h']=STR('Scanned size')
+        self_org_label['size_h']=STR('Size')
         self_org_label['ctime_h']=STR('Time')
         self_org_label['free_h']=STR('Free')
         self_org_label['record_size_h']=STR('Rec size')
@@ -1210,6 +1210,10 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         tree_bind("<Leave>", lambda event : self.widget_leave())
 
         tree_bind('<KeyPress>', self.key_press )
+        tree_bind('<KeyPress-Return>', self.key_press)
+        tree_bind('<KeyPress-KP_Enter>', self.key_press)
+        # A widget-level exact binding prevents ttk's class-level Right handler from toggling again.
+        tree_bind('<KeyPress-Right>', self.key_press)
         tree_bind('<<TreeviewOpen>>', lambda event : self.open_item_with_update())
         tree_bind('<<TreeviewClose>>', lambda event : self.close_item())
         tree_bind('<ButtonPress-3>', self.context_menu_show)

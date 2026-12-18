@@ -64,7 +64,11 @@ class GenericDialog:
         widget.title(title)
         widget.bind('<Escape>', lambda event : self.hide() )
         widget.bind('<KeyPress-Return>', self.return_bind)
-        widget.bind("<FocusIn>",lambda event : self.focusin() )
+        widget.bind('<KeyPress-KP_Enter>', self.return_bind)
+        widget.bind('<FocusIn>', self.focusin)
+        self.return_bind_tag=f'dialog-default-return-{id(self)}'
+        widget.bind_class(self.return_bind_tag,'<KeyPress-Return>',self.return_bind)
+        widget.bind_class(self.return_bind_tag,'<KeyPress-KP_Enter>',self.return_bind)
 
         self.parent=parent
         self.geometry_key=geometry_key
@@ -103,6 +107,7 @@ class GenericDialog:
 
         self.do_command_after_show=None
         self.command_on_close=None
+        self.default_action=None
 
     def clip_copy(self,what):
         self.widget.clipboard_clear()
@@ -243,25 +248,35 @@ class GenericDialog:
         self.geometry_config.set(GEOMETRY_CONFIG_KEY,geometry_map)
 
     def return_bind(self,event):
-        widget=event.widget
-        try:
-            widget.invoke()
-        except:
-            pass
+        if self.default_action:
+            self.default_action()
+        return 'break'
+
+    def bind_return_action(self,widget):
+        if str(widget.winfo_toplevel())!=str(self.widget):
+            return
+
+        bindtags=widget.bindtags()
+        if self.return_bind_tag not in bindtags:
+            widget.bindtags((self.return_bind_tag,*bindtags))
 
     def unlock(self):
         self.wait_var.set(True)
 
-    def focusin(self):
+    def focusin(self,event=None):
+        if event is not None:
+            self.bind_return_action(event.widget)
+
         global locked_by_child
         #print('\nlocked_by_child\n',[print(k,v) for k,v in locked_by_child.items()])
         if child_widget := locked_by_child[self.widget]:
             child_widget.focus_set()
 
-    def show(self,wait=True):
+    def show(self,wait=True,*,defer_updates=False):
         if self.modal:
             self.parent.config(cursor="watch")
-            self.parent.update()
+            if not defer_updates:
+                self.parent.update()
 
         widget = self.widget
 
@@ -279,7 +294,8 @@ class GenericDialog:
             self.focus_restore=False
             self.pre_focus=None
 
-        widget.update()
+        if not defer_updates:
+            widget.update()
         self.refresh_layout()
         saved_geometry=self.get_saved_geometry()
         if saved_geometry:
@@ -292,12 +308,13 @@ class GenericDialog:
 
         try:
             widget.deiconify()
-            widget.update()
-            #widget.grab_set()
+            if not defer_updates:
+                widget.update()
         except Exception as e:
             print(e)
 
         if self.focus:
+            self.bind_return_action(self.focus)
             self.focus.focus_set()
             #focus.focus_force()
 
@@ -378,6 +395,7 @@ class LabelDialog(GenericDialog):
         self.cancel_button.pack(side='bottom', anchor='n',padx=5,pady=5)
 
         self.focus=self.cancel_button
+        self.default_action=self.cancel_button.invoke
 
     def show(self,title='',message=''):
         self.widget.title(title)
@@ -390,6 +408,10 @@ class _DialogOkAction:
         self.res_bool = True
         self.wait_var.set(True)
         super().hide()
+
+    def return_bind(self,event):
+        self.ok()
+        return 'break'
 
 
 class _InputDialogOkAction(_DialogOkAction):
@@ -657,6 +679,7 @@ class TextDialogInfo(GenericDialog):
 
         self.cancel_button=Button(self.area_buttons, text='Close', width=14, command=super().hide )
         self.cancel_button.pack(side='right', anchor='e',padx=2,pady=5,fill='both')
+        self.default_action=self.cancel_button.invoke
 
         self.copy_button=Button(self.area_buttons, text='Copy', width=14, command=self.clip_copy_message )
         self.copy_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
@@ -855,13 +878,6 @@ class EntryDialogQuestion(_InputDialogOkAction, LabelDialog):
 
         self.focus=self.entry
 
-    def return_bind(self,event):
-        widget=event.widget
-        if widget==self.entry:
-            self.button_ok.invoke()
-        else:
-            super().return_bind(event)
-
     def show(self,title='',message='',initial=''):
         self.entry_val.set(initial)
         self.entry.selection_range(0, 'end')
@@ -886,13 +902,6 @@ class ComboboxDialogQuestion(_InputDialogOkAction, LabelDialog):
         self.cancel_button.pack(side='right')
 
         self.focus=self.combobox
-
-    def return_bind(self,event):
-        widget=event.widget
-        if widget==self.combobox:
-            self.button_ok.invoke()
-        else:
-            super().return_bind(event)
 
     def show(self,title='',message='',initial=''):
         self.entry_val.set(initial)
