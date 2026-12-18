@@ -218,19 +218,6 @@ class GuiImportActionsMixin:
         dialog.lab_l2.configure(text='')
         dialog.lab_l3.configure(text=STR('Compression:'))
 
-        def set_progress_row_visible(row,visible):
-            widgets={
-                1:(dialog.progr2,dialog.lab_l2,dialog.lab_r2),
-                2:(dialog.progr3,dialog.lab_l3,dialog.lab_r3),
-            }[row]
-            for widget in widgets:
-                if visible:
-                    widget.grid()
-                else:
-                    widget.grid_remove()
-
-        set_progress_row_visible(1,False)
-        set_progress_row_visible(2,False)
         for label_index in range(5):
             dialog.update_lab_text(label_index,'')
         dialog.show(title or STR('Importing records'))
@@ -261,8 +248,6 @@ class GuiImportActionsMixin:
                         dialog.import_compression_indeterminate=False
                     dialog.progr2.configure(mode='determinate')
                     dialog.progr3.configure(mode='determinate')
-                    set_progress_row_visible(1,False)
-                    set_progress_row_visible(2,False)
                     dialog.update_lab_text(0,'')
                     dialog.update_lab_text(1,'')
                     dialog.update_lab_text(3,'')
@@ -306,14 +291,11 @@ class GuiImportActionsMixin:
                             1,
                             f'{bytes_to_str(parse_current)} / {bytes_to_str(parse_total)}',
                         )
-                        set_progress_row_visible(1,True)
                     else:
                         dialog.progr1var.set(0)
                         dialog.lab_r1.configure(text='')
-                        set_progress_row_visible(1,False)
                     dialog.progr3var.set(0)
                     dialog.lab_r3.configure(text='')
-                    set_progress_row_visible(2,False)
                     display=self.format_import_progress_message(message)
                     dialog.update_lab_text(0,display)
                     self.status(f'{STR("Importing records (parsing)")}: {display}',do_log=False)
@@ -342,7 +324,6 @@ class GuiImportActionsMixin:
                         or compression_action.startswith(('Serializing ','Compressing '))
                     )
                     if is_compression_progress and message:
-                        set_progress_row_visible(2,True)
                         self.update_foreign_import_compression_labels(dialog,message)
                         self.status(
                             f'{STR("Importing records (compression)")} — {self.format_import_progress_message(message)}',
@@ -355,7 +336,6 @@ class GuiImportActionsMixin:
                         dialog.progr3.configure(mode='determinate')
                         dialog.progr3var.set(0)
                         dialog.lab_r3.configure(text='')
-                        set_progress_row_visible(2,False)
                         display=self.format_import_progress_message(message)
                         dialog.update_lab_text(0,display)
                         self.status(f'{STR("Importing records")}: {display}',do_log=False)
