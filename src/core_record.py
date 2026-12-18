@@ -1619,6 +1619,17 @@ class LibrerRecord:
             print('error unknown sorting',what,reverse)
 
     #############################################################
+    def _filesystem_is_loaded(self):
+        return (
+            self.decompressed_filestructure
+            and all(
+                hasattr(self,attribute_name)
+                for attribute_name in (
+                    'fs_names','fs_codes','fs_sizes','fs_times','fs_parents',
+                )
+            )
+        )
+
     def prepare_info(self,include_occupancy=False,translate=None):
         tr=translate or (lambda text:text)
         info_row=lambda label,value: f'{tr(label):<32}: {value}'
@@ -1692,6 +1703,8 @@ class LibrerRecord:
                     info_list_append(info_row('CDE time',f'{round(self_header.cde_stats_time_all,2)}s'))
 
             record_storage_stats=self._get_record_storage_stats() if include_occupancy else None
+            if record_storage_stats is not None and not self._filesystem_is_loaded():
+                record_storage_stats=None
             customdata_extracted_size=(
                 self._get_customdata_extracted_size()
                 if include_occupancy else self._customdata_extracted_size
@@ -1933,7 +1946,7 @@ class LibrerRecord:
                         table_lines=[
                             border_top,
                             '│'+title.center(stats_table_width-2)+'│',
-                            '├'+'─'*(stats_table_width-2)+'┤',
+                            border_middle,
                             f'│ {"Size":^{size_width}} │ {"Quantity":^{quantity_width}} │ {"Extension":^{extension_width}} │',
                         ]
                         table_lines.append(border_middle)
@@ -1968,7 +1981,9 @@ class LibrerRecord:
         if self._occupancy_stats is not None:
             return self._occupancy_stats
 
-        if not self.decompressed_filestructure and not self.decompress_filestructure():
+        if not self._filesystem_is_loaded() and not self.decompress_filestructure():
+            return None
+        if not self._filesystem_is_loaded():
             return None
 
         ext_stats=defaultdict(int)
@@ -2020,14 +2035,19 @@ class LibrerRecord:
         return storage_stats
 
     def _get_record_storage_stats(self):
+        if not self._filesystem_is_loaded():
+            if not self.decompress_filestructure(
+                collect_storage_stats=self._filesystem_storage_stats is None,
+            ):
+                return None
+            if not self._filesystem_is_loaded():
+                return None
+
         if self._record_storage_stats is not None:
             return self._record_storage_stats
 
         if self._filesystem_storage_stats is None:
-            if self.decompressed_filestructure:
-                self._filesystem_storage_stats=self._read_filesystem_storage_stats()
-            elif not self.decompress_filestructure(collect_storage_stats=True):
-                return None
+            self._filesystem_storage_stats=self._read_filesystem_storage_stats()
 
         if self._filesystem_storage_stats is None:
             return None
@@ -2164,7 +2184,8 @@ class LibrerRecord:
 
     decompressed_filestructure = False
     def decompress_filestructure(self,collect_storage_stats=False):
-        if not self.decompressed_filestructure:
+        if not self._filesystem_is_loaded():
+            self.decompressed_filestructure=False
             try:
                 filesystem_storage_stats={}
                 with ZipFile(self.file_path, "r") as zip_file:
