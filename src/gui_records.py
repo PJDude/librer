@@ -964,7 +964,9 @@ class GuiRecordsMixin:
         self.popup_unpost()
         self.status(STR('loading filestructure ...'))
         self.main.update_idletasks()
-        record.decompress_filestructure()
+        if record.decompressed_filestructure:
+            return True
+        return record.decompress_filestructure()
     @restore_status_line
     @block
     def access_customdata(self,record):
@@ -1233,8 +1235,6 @@ class GuiRecordsMixin:
 
                 sort_val_func = numeric_sort_value if is_numeric else lambda x : x
 
-                tree.delete(*children)
-
                 self_FILE = self.FILE
                 self_DIR = self.DIR
                 self_SYMLINK = self.SYMLINK
@@ -1250,14 +1250,22 @@ class GuiRecordsMixin:
                 self_item_to_data_index = self.item_to_data_index
 
                 if tree.tag_has(self.RECORD_RAW,item):
-                    self.access_filestructure(record)
+                    if not self.access_filestructure(record):
+                        return False
 
                     self_item_to_data_index[item] = 0
+                    tree.delete(*children)
 
                     #"fs_names","fs_codes","fs_sizes","fs_times","cd_indexes","fs_parents"
 
                     self.tree.item(item,tags=self.RECORD, image=self.get_record_raw_icon(record))
                     self.tree_on_select(can_move=False)
+                elif not record.decompressed_filestructure:
+                    if not self.access_filestructure(record):
+                        return False
+                    tree.delete(*children)
+                else:
+                    tree.delete(*children)
 
                 this_item_index=self_item_to_data_index[item]
 

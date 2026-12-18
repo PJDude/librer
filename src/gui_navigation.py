@@ -156,46 +156,65 @@ class GuiNavigationMixin:
                             tooltip_list.append(STR('subpath') + f'   : {subpath}')
 
 
-                            if item in self.item_to_data_index:
+                            if (
+                                item in self.item_to_data_index
+                                and getattr(record,'decompressed_filestructure',False)
+                            ):
                                 #data_tuple = self.item_to_data_index[item]
 
                                 #(entry_name,code,size,mtime) = data_tuple[0:4]
 
                                 data_index = self.item_to_data_index[item]
+                                record_fs_names=getattr(record,'fs_names',())
+                                record_fs_codes=getattr(record,'fs_codes',())
+                                record_fs_sizes=getattr(record,'fs_sizes',())
+                                record_fs_times=getattr(record,'fs_times',())
+                                data_lengths=(
+                                    len(record_fs_names),
+                                    len(record_fs_codes),
+                                    len(record_fs_sizes),
+                                    len(record_fs_times),
+                                )
+                                if (
+                                    type(data_index) is int
+                                    and 0 <= data_index < min(data_lengths)
+                                ):
+                                    entry_name = record_fs_names[data_index]
+                                    code = record_fs_codes[data_index]
+                                    size = record_fs_sizes[data_index]
+                                    mtime = record_fs_times[data_index]
+                                else:
+                                    data_index=None
 
-                                entry_name = record.fs_names[data_index]
-                                code = record.fs_codes[data_index]
-                                size = record.fs_sizes[data_index]
-                                mtime = record.fs_times[data_index]
-
-                                if size:
+                                if data_index is not None and size:
                                     size_formatted = f"{size:,}".replace(",", " ")
 
                                     tooltip_list.append(STR('size   ') + f'   : {bytes_to_str(size)} ({size_formatted} B)')
 
                                 #code = data_tuple[1]
-                                is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode[code]
+                                if data_index is not None:
+                                    is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode[code]
 
-                                if is_symlink:
-                                    tooltip_list.append('')
-                                    tooltip_list.append(STR('Symlink'))
+                                    if is_symlink:
+                                        tooltip_list.append('')
+                                        tooltip_list.append(STR('Symlink'))
 
-                                if is_bind:
-                                    tooltip_list.append('')
-                                    tooltip_list.append(STR('Binding (another device)'))
+                                    if is_bind:
+                                        tooltip_list.append('')
+                                        tooltip_list.append(STR('Binding (another device)'))
 
-                                if has_cd:
-                                    tooltip_list.append('')
-                                    if not cd_ok:
-                                        tooltip_list.append(STR('Custom Data Extraction ended with error'))
-                                        tooltip_list.append('(' + STR('Double click to show Custom Data') + '.)')
-                                    elif cd_aborted:
-                                        tooltip_list.append(STR('Custom Data Extraction was aborted'))
-                                        tooltip_list.append('(' + STR('Double click to show Custom Data') + '.)')
-                                    elif cd_empty:
-                                        tooltip_list.append(STR('Custom Data is empty'))
-                                    else:
-                                        tooltip_list.append('(' + STR('Double click to show Custom Data') + '.)')
+                                    if has_cd:
+                                        tooltip_list.append('')
+                                        if not cd_ok:
+                                            tooltip_list.append(STR('Custom Data Extraction ended with error'))
+                                            tooltip_list.append('(' + STR('Double click to show Custom Data') + '.)')
+                                        elif cd_aborted:
+                                            tooltip_list.append(STR('Custom Data Extraction was aborted'))
+                                            tooltip_list.append('(' + STR('Double click to show Custom Data') + '.)')
+                                        elif cd_empty:
+                                            tooltip_list.append(STR('Custom Data is empty'))
+                                        else:
+                                            tooltip_list.append('(' + STR('Double click to show Custom Data') + '.)')
 
                             self.tooltip_lab_configure(text='\n'.join(tooltip_list))
 
@@ -1100,12 +1119,20 @@ class GuiNavigationMixin:
         self_tree = self.tree
 
         self_item_to_data_index = self.item_to_data_index
-        record_fs_names = record.fs_names
+        if not getattr(record,'decompressed_filestructure',False) and not self.access_filestructure(record):
+            return None
+        record_fs_names = getattr(record,'fs_names',None)
+        if record_fs_names is None:
+            return None
 
         #mozna by to zcachowac ale jest kwestia sortowania
         for child in self_tree.get_children(item):
             data_index = self_item_to_data_index.get(child)
-            if data_index is not None and data_index < len(record_fs_names) and record_fs_names[data_index]==child_name:
+            if (
+                type(data_index) is int
+                and 0 <= data_index < len(record_fs_names)
+                and record_fs_names[data_index]==child_name
+            ):
                 return child
         return None
     @restore_status_line
