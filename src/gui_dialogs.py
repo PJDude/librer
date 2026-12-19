@@ -1989,39 +1989,9 @@ class GuiDialogsMixin:
         if self.cfg_get(CFG_EXCLUDE)!=self.exclude_var.get():
             self.cfg.set(CFG_EXCLUDE,self.exclude_var.get())
 
-        if self.cfg.get(CFG_KEY_SHOW_TOOLTIPS_HELP)!=self.show_tooltips_help_var.get():
-            self.cfg.set(CFG_KEY_SHOW_TOOLTIPS_HELP,self.show_tooltips_help_var.get())
-
-        if self.cfg.get(CFG_KEY_SHOW_TOOLTIPS_INFO)!=self.show_tooltips_info_var.get():
-            self.cfg.set(CFG_KEY_SHOW_TOOLTIPS_INFO,self.show_tooltips_info_var.get())
-
-        if self.cfg.get(CFG_KEY_groups_collapse)!=self.groups_collapsed_var.get():
-            self.cfg.set(CFG_KEY_groups_collapse,self.groups_collapsed_var.get())
-
-        if self.cfg.get(CFG_KEY_include_hidden)!=self.scan_hidden_var.get():
-            self.cfg.set(CFG_KEY_include_hidden,self.scan_hidden_var.get())
-
-        if self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL)!=self.default_compression_var.get():
-            self.cfg.set(CFG_KEY_DEFAULT_COMPRESSION_LEVEL,self.default_compression_var.get())
-
-        if self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)!=self.max_subprocesses_var.get():
-            self.cfg.set(CFG_KEY_MAX_SUBPROCESSES,self.max_subprocesses_var.get())
-
-        if self.cfg.get(CFG_KEY_check_duplicate_path)!=self.check_duplicate_path_var.get():
-            self.cfg.set(CFG_KEY_check_duplicate_path,self.check_duplicate_path_var.get())
-
-        for _column,key,variable in self.main_tree_column_options:
+        for variable,key in self.settings:
             if self.cfg.get(key)!=variable.get():
                 self.cfg.set(key,variable.get())
-
-        if self.cfg.get(CFG_KEY_SELECT_SEARCH_RESULT)!=self.select_first_search_result_var.get():
-            self.cfg.set(CFG_KEY_SELECT_SEARCH_RESULT,self.select_first_search_result_var.get())
-
-        if self.cfg.get(CFG_KEY_after_action)!=self.search_after_action_var.get():
-            self.cfg.set(CFG_KEY_after_action,self.search_after_action_var.get())
-
-        if self.cfg.get(CFG_KEY_expand_search_results)!=self.expand_search_results_var.get():
-            self.cfg.set(CFG_KEY_expand_search_results,self.expand_search_results_var.get())
 
         self.cfg.write()
         self.settings_dialog.hide(True)
