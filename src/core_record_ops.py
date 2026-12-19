@@ -401,6 +401,7 @@ class LibrerCoreRecordOpsMixin:
                 self.log.error(f'deleting permanently failed:{e2}.')
 
         self._remove_record_header_cache(file_name)
+        self.write_repo_info()
 
         del record
         self.update_sorted()

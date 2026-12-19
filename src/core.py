@@ -315,11 +315,13 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
             self.record_files_signature.pop(record.file_name,None)
             if persist:
                 self._write_record_header_cache()
+                self.write_repo_info()
             return False
 
         file_name=record.file_name
         record.header.record_size=record_stat.st_size
         file_sizes=dict(self.record_files_list)
+        new_record_file=file_name not in file_sizes
         file_sizes[file_name]=record_stat.st_size
         self.record_files_list=sorted(file_sizes.items())
         self.record_files_signature[file_name]=record_header_cache_stat_data(record_stat)
@@ -334,6 +336,8 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
             self.record_header_cache.pop(file_name,None)
             if persist:
                 self._write_record_header_cache()
+                if new_record_file:
+                    self.write_repo_info()
             return False
         self.record_header_cache[file_name]={
             **record_header_cache_stat_data(record_stat),
@@ -343,6 +347,8 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
         self.log.debug('updated in-memory record header cache for %s',file_name)
         if persist:
             self._write_record_header_cache()
+            if new_record_file:
+                self.write_repo_info()
         return True
 
     def _remove_record_header_cache(self,file_name,persist=True):
@@ -400,20 +406,46 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
             raise ValueError(f'unsupported repository info format version: {version!r}')
         if 'groups' not in data or 'aliases' not in data:
             raise ValueError('repository info JSON is missing groups or aliases')
+        ungrouped_data=data.get('ungrouped',[])
+        if (
+            not isinstance(ungrouped_data,list)
+            or any(not isinstance(filename,str) for filename in ungrouped_data)
+        ):
+            raise ValueError('repository ungrouped records must be a JSON array of filenames')
         return self._normalize_repo_info(data['groups'],data['aliases'])
 
     def write_repo_info(self):
         groups_file_path=path_join(self.db_dir,REPOS_INFO_FILE)
         temporary_path=None
         try:
+            with scandir(self.db_dir) as entries:
+                record_filenames={
+                    entry.name
+                    for entry in entries
+                    if entry.name.casefold().endswith(RECORD_FILE_EXTENSION)
+                }
+
+            groups_data={}
+            grouped_filenames=set()
+            for group,filenames in sorted(self.groups.items()):
+                group_filenames=set(filenames) & record_filenames
+                groups_data[group]=sorted(group_filenames)
+                grouped_filenames.update(group_filenames)
+
             data={
                 'format_version':1,
-                'groups':{
-                    group:sorted(filenames)
-                    for group,filenames in sorted(self.groups.items())
-                },
+                'groups':groups_data,
+                'ungrouped':sorted(record_filenames-grouped_filenames),
                 'aliases':dict(sorted(self.aliases.items())),
             }
+            serialized_data=json_dumps(data,ensure_ascii=False,indent=2,sort_keys=True)+'\n'
+            try:
+                with open(groups_file_path,'r',encoding='utf-8') as existing_file:
+                    if existing_file.read()==serialized_data:
+                        return None
+            except FileNotFoundError:
+                pass
+
             with NamedTemporaryFile(
                 mode='w',
                 encoding='utf-8',
@@ -424,8 +456,7 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                 delete=False,
             ) as file:
                 temporary_path=file.name
-                file.write(json_dumps(data,ensure_ascii=False,indent=2,sort_keys=True))
-                file.write('\n')
+                file.write(serialized_data)
             os_replace(temporary_path,groups_file_path)
             return None
         except Exception as e:
@@ -711,6 +742,7 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                 self._write_record_header_cache()
             elif not self.record_files_list:
                 self._write_record_header_cache()
+            self.write_repo_info()
             return (quant_sum,size_sum)
         except Exception as e:
             self.log.error('list read error:%s' % e )

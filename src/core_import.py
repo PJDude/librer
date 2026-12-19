@@ -560,6 +560,9 @@ class LibrerCoreImportMixin:
         if cache_updated:
             self._write_record_header_cache()
 
+        if repo_info_error:=self.write_repo_info():
+            import_res.append(repo_info_error)
+
         if import_res:
             return '\n'.join(import_res)
 
@@ -789,8 +792,7 @@ class LibrerCoreImportMixin:
         elif subprocess and not self.import_done_received and not self.import_aborted:
             append_error('record import subprocess exited without a completion event')
 
-        if config.get('operation')=='records':
-            self.read_records_pre()
+        self.read_records_pre()
 
         imported_records=[]
         for record_path in self.import_record_paths:

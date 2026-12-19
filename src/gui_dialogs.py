@@ -1986,7 +1986,7 @@ class GuiDialogsMixin:
 
             self.search_dialog=GenericDialog(
                 self.main,self.main_icon_tuple,self.bg_color,STR('Search records'),
-                min_width=720,min_height=600,geometry_key='search_dialog',modal=False,
+                min_width=720,min_height=620,geometry_key='search_dialog',modal=False,
             )
             self.search_dialog.visibility_changed=lambda visible: self.save_modeless_dialog_visibility(
                 CFG_KEY_SHOW_SEARCH_DIALOG,
@@ -2269,22 +2269,48 @@ class GuiDialogsMixin:
             self.search_butt = Button(
                 self.search_dialog.area_buttons,
                 image=self.ico_search,
+                text=STR('Search'),
+                compound='left',
                 style='Icon.TButton',
                 padding=(8,2),
                 command=self.run_search,
             )
-            self.search_butt.pack(side='left',anchor='n',padx=5,pady=(2,10))
+            self.search_dialog.area_buttons.grid_columnconfigure(
+                0,
+                weight=1,
+                uniform='search_actions',
+            )
+            self.search_dialog.area_buttons.grid_columnconfigure(
+                1,
+                weight=1,
+                uniform='search_actions',
+            )
+            self.search_butt.grid(
+                row=0,
+                column=0,
+                sticky='ew',
+                padx=(5,2),
+                pady=(2,10),
+            )
             self.widget_tooltip(self.search_butt,STR('Search'))
             self.search_dialog.default_action=self.search_butt.invoke
             self.search_show_butt = Button(
                 self.search_dialog.area_buttons,
                 image=self.ico.get('show',self.ico_open),
+                text=STR('Show results'),
+                compound='left',
                 style='Icon.TButton',
                 padding=2,
                 command=self.show_search_results,
             )
-            self.search_show_butt.pack(side='left',anchor='n',padx=2,pady=(2,10))
-            self.widget_tooltip(self.search_show_butt,STR('Show search results'))
+            self.search_show_butt.grid(
+                row=0,
+                column=1,
+                sticky='ew',
+                padx=(2,5),
+                pady=(2,10),
+            )
+            self.widget_tooltip(self.search_show_butt,STR('Show results'))
 
             sfdma.grid_rowconfigure(6, weight=1)
             sfdma.grid_columnconfigure(0, weight=1)
