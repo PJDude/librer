@@ -1524,19 +1524,24 @@ class GuiDialogsMixin:
                 seen.add(id(dialog))
                 dialog.refresh_layout()
     def translate_existing_ui(self,old_language,new_language):
-        translations={}
-        ambiguous=set()
-        for source_text in langs.STR_DICT:
-            old_text=langs.STR(source_text,old_language)
-            new_text=langs.STR(source_text,new_language)
-            if not old_text or old_text==new_text or old_text in ambiguous:
-                continue
-            previous=translations.get(old_text)
-            if previous is not None and previous!=new_text:
-                translations.pop(old_text,None)
-                ambiguous.add(old_text)
-            else:
-                translations[old_text]=new_text
+        def build_translations(source_language):
+            translations={}
+            ambiguous=set()
+            for source_text in langs.STR_DICT:
+                old_text=langs.STR(source_text,source_language)
+                new_text=langs.STR(source_text,new_language)
+                if not old_text or old_text==new_text or old_text in ambiguous:
+                    continue
+                previous=translations.get(old_text)
+                if previous is not None and previous!=new_text:
+                    translations.pop(old_text,None)
+                    ambiguous.add(old_text)
+                else:
+                    translations[old_text]=new_text
+            return translations
+
+        translations=build_translations(old_language)
+        english_translations=build_translations('en')
 
         ordered_translations=sorted(translations.items(),key=lambda item:len(item[0]),reverse=True)
 
@@ -1545,6 +1550,8 @@ class GuiDialogsMixin:
                 return value
             if value in translations:
                 return translations[value]
+            if value in english_translations:
+                return english_translations[value]
             for old_text,new_text in ordered_translations:
                 pattern=r'(?<!\w)' + re.escape(old_text) + r'(?!\w)'
                 value=re.sub(pattern,lambda _match: new_text,value)
@@ -1593,6 +1600,22 @@ class GuiDialogsMixin:
                 pass
 
             try:
+                widget_class=widget.winfo_class()
+                if widget_class in {
+                    'Label','TLabel','Button','TButton','Checkbutton',
+                    'TCheckbutton','Radiobutton','TRadiobutton',
+                    'Menubutton','TMenubutton','Message',
+                }:
+                    text_variable=widget.cget('textvariable')
+                    if text_variable:
+                        old_text=widget.getvar(text_variable)
+                        new_text=translate_text(old_text)
+                        if new_text!=old_text:
+                            widget.setvar(text_variable,new_text)
+            except Exception:
+                pass
+
+            try:
                 if widget.winfo_class()=='Toplevel':
                     old_title=widget.title()
                     new_title=translate_text(old_title)
@@ -1602,7 +1625,20 @@ class GuiDialogsMixin:
                 pass
 
             try:
-                if widget.winfo_class()=='Text':
+                if widget.winfo_class()=='TNotebook':
+                    for tab in widget.tabs():
+                        old_text=widget.tab(tab,'text')
+                        new_text=translate_text(old_text)
+                        if new_text!=old_text:
+                            widget.tab(tab,text=new_text)
+            except Exception:
+                pass
+
+            try:
+                if (
+                    widget.winfo_class()=='Text'
+                    and widget is not getattr(self,'about_star_label',None)
+                ):
                     old_contents=widget.get('1.0','end-1c')
                     new_contents=translate_text(old_contents)
                     if new_contents!=old_contents:
@@ -1673,6 +1709,17 @@ class GuiDialogsMixin:
                     dialog.message=translate_text(dialog_message)
                 except Exception:
                     pass
+            for attribute in (
+                'copy_message_title',
+                'copy_message_text',
+                'empty_name_message',
+            ):
+                attribute_value=getattr(dialog,attribute,None)
+                if isinstance(attribute_value,str):
+                    try:
+                        setattr(dialog,attribute,translate_text(attribute_value))
+                    except Exception:
+                        pass
         for value in self.__dict__.values():
             if isinstance(value,Menu):
                 update_menu(value)
@@ -2550,7 +2597,16 @@ class GuiDialogsMixin:
         if not self.about_dialog_created:
             self.status(STR("Creating dialog ..."))
 
-            self.about_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,'',pre_show=self.pre_show,post_close=self.post_close)
+            self.about_dialog=GenericDialog(
+                self.main,
+                self.main_icon_tuple,
+                self.bg_color,
+                '',
+                pre_show=self.pre_show,
+                post_close=self.post_close,
+                min_width=640,
+                min_height=560,
+            )
             self.about_dialog.geometry_key='about'
             self.about_dialog.default_action=self.about_dialog.hide
 
@@ -2576,10 +2632,26 @@ class GuiDialogsMixin:
 
             star_request1 = 'If you find my projects useful'
             star_request2 = 'I would be grateful if you could leave a star'
-            homepage_label = HOMEPAGE.removeprefix('https://')
-            text= f'\n\nLibrer {VER_TIMESTAMP}\n\nPiotr Jochymek\nemail\n\n{star_request1}\n{star_request2}\n{homepage_label}\n\n'
-            lab2_text=  distro_info + '\n\nData dir\nLogs dir\n\nCurrent log file\n'
-            about_text = text + lab2_text
+            app_title_line=f'Librer {VER_TIMESTAMP}'
+            project_link_label=HOMEPAGE.removeprefix('https://')
+            text= f'{app_title_line}\n{project_link_label}\n\nPiotr Jochymek\nemail\n\n{star_request1}\n{star_request2}\n\n'
+            component_versions_text=distro_info.strip('\n')
+            lab2_text=component_versions_text + '\n\nData dir\nLogs dir\n\nCurrent log file\n'
+            about_text = (text + lab2_text).strip('\n')
+            default_font=tk_font.nametofont(
+                'TkDefaultFont',
+                root=self.main,
+            )
+            self.about_bold_font=default_font.copy()
+            self.about_bold_font.configure(weight='bold')
+            default_font_size=int(default_font.actual('size'))
+            smaller_font_size=(
+                max(1,default_font_size-2) if default_font_size>0
+                else default_font_size+2 if default_font_size<0
+                else -1
+            )
+            self.about_component_font=default_font.copy()
+            self.about_component_font.configure(size=smaller_font_size)
 
             about_label = Text(
                 frame,
@@ -2589,7 +2661,7 @@ class GuiDialogsMixin:
                 bd=0,
                 relief='flat',
                 cursor='arrow',
-                font=(about_license_font(self.main), 10),
+                font='TkDefaultFont',
             )
             self.about_dialog.bind_copy_shortcuts(about_label)
             about_label.pack(expand=1,fill='both')
@@ -2597,13 +2669,35 @@ class GuiDialogsMixin:
             about_label.tag_add('centered','1.0','end')
             about_label.tag_configure('centered',justify='center')
 
+            app_title_start=about_label.search(app_title_line,'1.0','end')
+            if app_title_start:
+                app_title_end=about_label.index(
+                    f'{app_title_start}+{len(app_title_line)} chars'
+                )
+                about_label.tag_add('app_title',app_title_start,app_title_end)
+                about_label.tag_configure('app_title',font=self.about_bold_font)
+
+            if component_versions_text:
+                component_start=about_label.index(f'1.0 + {len(text)} chars')
+                component_end=about_label.index(
+                    f'{component_start}+{len(component_versions_text)} chars'
+                )
+                about_label.tag_add('component_versions',component_start,component_end)
+                about_label.tag_configure(
+                    'component_versions',
+                    font=self.about_component_font,
+                )
+
             for star_line in (star_request1,star_request2):
                 star_start = about_label.search(star_line,'1.0','end')
                 if star_start:
                     star_end = about_label.index(f'{star_start}+{len(star_line)} chars')
                     about_label.tag_add(star_line,star_start,star_end)
-                    star_font=about_license_font(self.main)
-                    about_label.tag_configure(star_line,foreground='#B87332',font=(star_font,10,'bold'))
+                    about_label.tag_configure(
+                        star_line,
+                        foreground='#B87332',
+                        font=self.about_bold_font,
+                    )
 
             self.about_star_label = about_label
             self.about_star_tags = (star_request1, star_request2)
@@ -2611,7 +2705,7 @@ class GuiDialogsMixin:
             links = (
                 ('author','Piotr Jochymek','https://github.com/PJDude'),
                 ('email','email','mailto:PJ.soft.dev.x@gmail.com'),
-                ('homepage',homepage_label,HOMEPAGE),
+                ('project',project_link_label,HOMEPAGE),
                 ('data_dir','Data dir',DATA_DIR),
                 ('logs_dir','Logs dir',LOG_DIR),
                 ('current_log','Current log file',log),
@@ -2660,7 +2754,7 @@ class GuiDialogsMixin:
                 text=self.license,
                 bg=self.bg_color,
                 justify='center',
-                font=(about_license_font(self.main), 10),
+                font=('Courier', 10),
             )
             lab_courier.pack(expand=1,fill='both')
 

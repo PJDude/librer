@@ -1679,7 +1679,7 @@ if __name__ == "__main__":
             + "\nTkVersion   " + str(TkVersion)
             + f'\n\n{package_versions_info}'
             + f'\n\nrecord file format version: {DATA_FORMAT_VERSION}'
-            + f'\n\nExecutable:{execution_info}'
+            + f'\nExecutable:{execution_info}'
         )
 
         l_info('distro info:\n%s',distro_info)
