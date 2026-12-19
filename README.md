@@ -2,11 +2,17 @@
 
 A cross-platform GUI file cataloging program with extensive customization options to suit user preferences. Highly optimized for multi-core parallel search speed, data integrity, and repository portability.
 
-> **Prerelease:** This version is still under active development. Features and record formats may change. Keep a separate backup of your records before upgrading or migrating them.
+⚠️ IMPORTANT NOTE FOR v.2
+
+Legacy record format is supported only as a source for import operations.
+
+Old records must be imported manually, once.
+
+💡 Consider setting the compression level to Maximum before importing.
 
 ## Features
 
-- Scan a selected directory tree and save it as an independent `.dat` record.
+- Scan a selected directory tree and save it as an independent `.librer` record.
 - Optionally collect **custom data** by running configured commands or scripts on matching files.
 - Import and export records, and import catalogs from **Cathy** (`.caf`), **VVV** (CSV), and **Where Is It?** (XML).
 - Search file names and custom data with regular expressions, glob patterns, or fuzzy matching.
@@ -83,7 +89,7 @@ Simply use the action from the File menu. Make sure the CSV data file is exporte
 
 ## Technical information
 
-A Librer record represents one scan or imported catalog and appears as a top-level item in the main tree. It contains a directory tree and any collected custom data, and is stored as a single `.dat` file in the Librer data directory. Record sections use [MessagePack](https://github.com/msgpack/msgpack-python) serialization and [Zstandard](https://pypi.org/project/zstandard/) compression. Records are independent of each other and are not modified after creation; they can be deleted or exported. Fuzzy matching uses `SequenceMatcher` from Python's [difflib](https://docs.python.org/3/library/difflib.html) module. Searches run in subprocesses, and the maximum number of simultaneous subprocesses is configurable, up to the number of available CPU cores.
+A Librer record represents one scan or imported catalog and appears as a top-level item in the main tree. It contains a directory tree and any collected custom data, and is stored as a single `.librer` file in the Librer data directory. Record sections use [MessagePack](https://github.com/msgpack/msgpack-python) serialization and [Zstandard](https://pypi.org/project/zstandard/) compression. Records are independent of each other and are not modified after creation; they can be deleted or exported. Fuzzy matching uses `SequenceMatcher` from Python's [difflib](https://docs.python.org/3/library/difflib.html) module. Searches run in subprocesses, and the maximum number of simultaneous subprocesses is configurable, up to the number of available CPU cores.
 
 ###### Manual build (Linux):
 ```
