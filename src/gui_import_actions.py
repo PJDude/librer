@@ -146,6 +146,10 @@ class GuiImportActionsMixin:
         self.last_dir=dirname(import_filenames[0])
 
         choice_dialog=self.get_foreign_import_dialog()
+        choice_dialog.group_combobox.configure(
+            values=['',*sorted(librer_core.groups)],
+            state='normal',
+        )
         choice_dialog.show(
             title or STR('Import from external formats'),
             STR('Choose how to import the selected file(s):'),
@@ -153,6 +157,7 @@ class GuiImportActionsMixin:
             compression=self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL),
             default_separate=(command=='import-vvv'),
             empty_name_message=STR('Enter a record name.'),
+            initial_group=self.get_selected_tree_group(),
         )
         if not choice_dialog.res_bool:
             return
@@ -171,9 +176,68 @@ class GuiImportActionsMixin:
                 'output_dir':librer_core.db_dir,
             },
             title or STR('Importing records'),
+            target_group=choice_dialog.res_group,
         )
 
-    def record_import_subprocess_job(self,config,title):
+    def get_import_group_dialog(self):
+        if not hasattr(self,'import_group_dialog'):
+            self.import_group_dialog=ComboboxDialogQuestion(
+                self.main,self.main_icon_tuple,self.bg_color,
+                pre_show=self.pre_show,post_close=self.post_close,
+            )
+            self.import_group_dialog.geometry_key='import_group'
+            self.import_group_dialog.combobox.configure(state='normal')
+            self.import_group_dialog.button_ok.configure(text=STR('OK'))
+            self.import_group_dialog.cancel_button.configure(text=STR('Cancel'))
+            group_tooltip=STR('Type a group name to create it. Leave blank for no group.')
+            self.widget_tooltip(self.import_group_dialog.combobox,group_tooltip)
+        return self.import_group_dialog
+
+    def choose_import_group(self,initial_group=None):
+        dialog=self.get_import_group_dialog()
+        dialog.combobox.configure(
+            values=['',*sorted(librer_core.groups)],
+            state='normal',
+        )
+        dialog.show(
+            STR('Import records'),
+            STR('Choose a group for the imported records. Leave blank for no group.'),
+            initial_group or '',
+        )
+        if not dialog.res_bool:
+            return False,None
+        return True,dialog.entry_val.get() or None
+
+    def assign_imported_records_to_group(self,records,target_group):
+        if isinstance(target_group,str) and target_group not in librer_core.groups:
+            target_group=target_group.strip()
+        elif not isinstance(target_group,str):
+            target_group=None
+        target_group=target_group or None
+        errors=[]
+        if target_group and target_group not in librer_core.groups:
+            error=librer_core.create_new_group(target_group,self.single_group_show)
+            if error:
+                errors.append(error)
+                return errors
+
+        for record in records:
+            current_group=librer_core.get_record_group(record)
+            if current_group==target_group:
+                continue
+            if target_group:
+                error=librer_core.assign_new_group(record,target_group)
+            elif current_group:
+                error=librer_core.remove_record_from_group(record)
+            else:
+                error=None
+            if error:
+                message=f'cannot assign imported record {record.file_name!r}: {error}'
+                l_error(message)
+                errors.append(message)
+        return errors
+
+    def record_import_subprocess_job(self,config,title,target_group=None):
         imported_records=[]
         import_state={'error':None,'aborted':False}
 
@@ -345,8 +409,16 @@ class GuiImportActionsMixin:
             dialog.hide(True)
             dialog.command_on_close=self.progress_dialog_abort
 
+        group_errors=[]
         if imported_records:
+            group_errors=self.assign_imported_records_to_group(
+                imported_records,target_group,
+            )
             for imported_record in imported_records:
+                if imported_record.decompressed_filestructure:
+                    imported_record.unload_filestructure()
+                if imported_record.decompressed_customdata:
+                    imported_record.unload_customdata()
                 self.single_record_show(imported_record,True)
             imported_groups=set()
             for imported_record in imported_records:
@@ -359,7 +431,7 @@ class GuiImportActionsMixin:
                 if imported_group in self.group_to_size_sum:
                     self.single_group_update_size(imported_group)
 
-        self.find_clear()
+        self.clear_search_results()
         self.column_sort(self.tree)
         if imported_records:
             self.update_records_stats()
@@ -377,6 +449,11 @@ class GuiImportActionsMixin:
             self.status(STR('Aborted'))
         else:
             self.status(STR('Import completed successfully.'))
+        if group_errors:
+            self.info_dialog_on_main.show(
+                STR('Group assignment failed'),
+                '\n'.join(group_errors),
+            )
 
     def show_older_format_notice(self, message):
         dialog = self.get_info_dialog_on_main()
@@ -475,19 +552,14 @@ class GuiImportActionsMixin:
                 if messages := librer_core.repack_record(self.current_record,self.repack_label_var.get(),self.repack_compr_var.get(),self.repack_cd_var.get(),self.single_record_show,group,progress_callback=self.show_import_compression_progress):
                     self.info_dialog_on_main.show(STR('Repacking failed'),'\n'.join(messages) )
                 else:
-                    self.find_clear()
+                    self.clear_search_results()
                     self.info_dialog_on_main.show(STR('Repacking finished.'),STR('Check repacked record\nDelete original record manually if you want.'))
     @restore_status_line
     @block
     def record_import_vvv(self):
         initialdir = self.last_dir if self.last_dir else self.cwd
 
-        group = None
-        if self.current_group:
-            group = self.current_group
-        elif self.current_record :
-            if group_temp:=librer_core.get_record_group(self.current_record):
-                group = group_temp
+        group=self.get_selected_tree_group()
 
         postfix = f' to group:{group}' if group else ''
 
@@ -503,12 +575,7 @@ class GuiImportActionsMixin:
     def record_import_caf(self):
         initialdir = self.last_dir if self.last_dir else self.cwd
 
-        group = None
-        if self.current_group:
-            group = self.current_group
-        elif self.current_record :
-            if group_temp:=librer_core.get_record_group(self.current_record):
-                group = group_temp
+        group=self.get_selected_tree_group()
 
         postfix = f' to group:{group}' if group else ''
 
@@ -524,12 +591,7 @@ class GuiImportActionsMixin:
     def record_import_wii(self):
         initialdir = self.last_dir if self.last_dir else self.cwd
         
-        group = None
-        if self.current_group:
-            group = self.current_group
-        elif self.current_record :
-            if group_temp:=librer_core.get_record_group(self.current_record):
-                group = group_temp
+        group=self.get_selected_tree_group()
 
         postfix = f' to group:{group}' if group else ''
 
@@ -540,12 +602,7 @@ class GuiImportActionsMixin:
     @restore_status_line
     @block
     def record_import(self):
-        group = None
-        if self.current_group:
-            group = self.current_group
-        elif self.current_record :
-            if group_temp:=librer_core.get_record_group(self.current_record):
-                group = group_temp
+        group=self.get_selected_tree_group()
 
         postfix = STR('to group:') + str(group) if group else ''
 
@@ -561,15 +618,18 @@ class GuiImportActionsMixin:
             ],
         ):
             self.last_dir = dirname(import_filenames[0])
+            confirmed,target_group=self.choose_import_group(group)
+            if not confirmed:
+                return
             self.record_import_subprocess_job(
                 {
                 'operation':'records',
                 'files':list(import_filenames),
                 'output_dir':librer_core.db_dir,
                 'compression':self.cfg.get(CFG_KEY_DEFAULT_COMPRESSION_LEVEL),
-                'group':group,
                 },
                 STR('Importing records'),
+                target_group=target_group,
             )
     @restore_status_line
     @block

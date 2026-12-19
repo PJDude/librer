@@ -223,14 +223,14 @@ def parse_args(ver):
 
     return parser.parse_args()
 
-def find_params_check(self,
+def search_params_check(self,
         size_min,size_max,
-        find_filename_search_kind,name_expr,name_case_sens,
-        find_cd_search_kind,cd_expr,cd_case_sens,
+        search_filename_search_kind,name_expr,name_case_sens,
+        search_cd_search_kind,cd_expr,cd_case_sens,
         filename_fuzzy_threshold,cd_fuzzy_threshold,
         type_folders,type_files):
 
-    if find_filename_search_kind == 'fuzzy':
+    if search_filename_search_kind == 'fuzzy':
         if name_expr:
             try:
                 float(filename_fuzzy_threshold)
@@ -239,7 +239,7 @@ def find_params_check(self,
         else:
             return "empty file expression"
 
-    if find_cd_search_kind == 'fuzzy':
+    if search_cd_search_kind == 'fuzzy':
         if cd_expr:
             try:
                 float(cd_fuzzy_threshold)
@@ -352,10 +352,15 @@ def search_parameters_from_dict(search_dict):
     size_max=search_dict['size_max']
     timestamp_min=search_dict['t_min']
     timestamp_max=search_dict['t_max']
-    filename_search_kind=search_dict['find_filename_search_kind']
+    # Older search-worker requests used find_* keys; keep accepting them.
+    filename_search_kind=search_dict.get('search_filename_search_kind')
+    if filename_search_kind is None:
+        filename_search_kind=search_dict['find_filename_search_kind']
     name_expr=search_dict['name_expr']
     name_case_sens=search_dict['name_case_sens']
-    cd_search_kind=search_dict['find_cd_search_kind']
+    cd_search_kind=search_dict.get('search_cd_search_kind')
+    if cd_search_kind is None:
+        cd_search_kind=search_dict['find_cd_search_kind']
     cd_expr=search_dict['cd_expr']
     cd_case_sens=search_dict['cd_case_sens']
     filename_fuzzy_threshold=float(search_dict['filename_fuzzy_threshold'])
@@ -457,7 +462,7 @@ def search_one_record(record_path,search_parameters):
                 'total':current_total,
             })
 
-        aborted=record.find_items(
+        aborted=record.search_items(
             emit_result,
             size_min,size_max,
             timestamp_min,timestamp_max,
@@ -1320,7 +1325,7 @@ if __name__ == "__main__":
                 print_info(f'search error:{e}')
                 proper_exit(2)
 
-            (size_min,size_max,t_min,t_max,find_filename_search_kind,name_expr,name_case_sens,find_cd_search_kind,cd_expr,cd_case_sens,filename_fuzzy_threshold_str,cd_fuzzy_threshold_str,type_folders,type_files) = search_dict.values()
+            (size_min,size_max,t_min,t_max,search_filename_search_kind,name_expr,name_case_sens,search_cd_search_kind,cd_expr,cd_case_sens,filename_fuzzy_threshold_str,cd_fuzzy_threshold_str,type_folders,type_files) = search_dict.values()
 
             try:
                 filename_fuzzy_threshold = float(filename_fuzzy_threshold_str)
@@ -1332,10 +1337,10 @@ if __name__ == "__main__":
             except Exception as ce:
                 cd_fuzzy_threshold = 0.0
 
-            name_regexp=bool(find_filename_search_kind == 'regexp')
-            name_glob=bool(find_filename_search_kind == 'glob')
-            name_fuzzy=bool(find_filename_search_kind == 'fuzzy')
-            file_error=bool(find_filename_search_kind == 'error')
+            name_regexp=bool(search_filename_search_kind == 'regexp')
+            name_glob=bool(search_filename_search_kind == 'glob')
+            name_fuzzy=bool(search_filename_search_kind == 'fuzzy')
+            file_error=bool(search_filename_search_kind == 'error')
 
             if name_regexp:
                 if res := test_regexp(name_expr):
@@ -1365,14 +1370,14 @@ if __name__ == "__main__":
 
             custom_data_needed=False
 
-            cd_regexp=bool(find_cd_search_kind=='regexp')
-            cd_glob=bool(find_cd_search_kind=='glob')
-            cd_fuzzy=bool(find_cd_search_kind=='fuzzy')
-            cd_error=bool(find_cd_search_kind=='error')
-            cd_empty=bool(find_cd_search_kind=='empty')
-            cd_aborted=bool(find_cd_search_kind=='aborted')
-            cd_without=bool(find_cd_search_kind=='without')
-            cd_ok=bool(find_cd_search_kind=='any')
+            cd_regexp=bool(search_cd_search_kind=='regexp')
+            cd_glob=bool(search_cd_search_kind=='glob')
+            cd_fuzzy=bool(search_cd_search_kind=='fuzzy')
+            cd_error=bool(search_cd_search_kind=='error')
+            cd_empty=bool(search_cd_search_kind=='empty')
+            cd_aborted=bool(search_cd_search_kind=='aborted')
+            cd_without=bool(search_cd_search_kind=='without')
+            cd_ok=bool(search_cd_search_kind=='any')
 
             if cd_regexp:
                 custom_data_needed=True
@@ -1417,15 +1422,15 @@ if __name__ == "__main__":
             print_info(f'args:{args}')
 
             try:
-                record.find_items(print_func_always,
+                record.search_items(print_func_always,
                         size_min,size_max,
                         t_min,t_max,
                         name_search_kind,name_func_to_call,
-                        find_cd_search_kind,cd_func_to_call,
+                        search_cd_search_kind,cd_func_to_call,
                         type_folders,type_files,
                         print_info)
             except Exception as fe:
-                print_info(f'find_items error:{fe}')
+                print_info(f'search_items error:{fe}')
 
             t2 = perf_counter()
             print_info(f'finished. times:{t1-t0},{t2-t1}')

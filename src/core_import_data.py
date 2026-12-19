@@ -36,6 +36,7 @@ from time import perf_counter
 class LibrerCoreImportDataMixin:
     def parse_vvv_file(self,pathcatname,progress_callback=None):
         rows=set()
+        rows_add=rows.add
         file_size=getsize(pathcatname)
         progress_total=max(file_size*2,1)
         if progress_callback:
@@ -57,38 +58,50 @@ class LibrerCoreImportDataMixin:
 
             for row in csv_reader(source_lines(),delimiter='|',quotechar='"'):
                 if row:
-                    rows.add(tuple(row))
+                    rows_add(tuple(row))
         processed_paths={}
         processed_dates={}
         processed_sizes={}
+        cache_miss=object()
+        processed_paths_get=processed_paths.get
+        processed_dates_get=processed_dates.get
+        processed_sizes_get=processed_sizes.get
 
         def process_path(path):
-            if path not in processed_paths:
-                processed_paths[path]=tuple(
+            processed_path=processed_paths_get(path,cache_miss)
+            if processed_path is cache_miss:
+                processed_path=tuple(
                     path.replace('\\','/').strip('/').split('/')
                 )
-            return processed_paths[path]
+                processed_paths[path]=processed_path
+            return processed_path
 
         def process_date(date):
-            if date not in processed_dates:
+            processed_date=processed_dates_get(date,cache_miss)
+            if processed_date is cache_miss:
                 try:
                     parsed_date=parse_datetime(date)
-                    processed_dates[date]=(
+                    processed_date=(
                         int(mktime(parsed_date.timetuple())) if parsed_date else 0
                     )
                 except (TypeError,ValueError,OverflowError):
-                    processed_dates[date]=0
-            return processed_dates[date]
+                    processed_date=0
+                processed_dates[date]=processed_date
+            return processed_date
 
         def process_size(size):
-            if size not in processed_sizes:
+            processed_size=processed_sizes_get(size,cache_miss)
+            if processed_size is cache_miss:
                 try:
-                    processed_sizes[size]=int(size)
+                    processed_size=int(size)
                 except (TypeError,ValueError,OverflowError):
-                    processed_sizes[size]=0
-            return processed_sizes[size]
+                    processed_size=0
+                processed_sizes[size]=processed_size
+            return processed_size
 
         volumes=defaultdict(set)
+        volumes_add_by_name={}
+        volumes_add_by_name_get=volumes_add_by_name.get
         rows_count=len(rows)
         for processed_count,row in enumerate(rows,1):
             try:
@@ -96,7 +109,11 @@ class LibrerCoreImportDataMixin:
             except ValueError:
                 pass
             else:
-                volumes[volume].add((
+                add_volume_entry=volumes_add_by_name_get(volume)
+                if add_volume_entry is None:
+                    add_volume_entry=volumes[volume].add
+                    volumes_add_by_name[volume]=add_volume_entry
+                add_volume_entry((
                     volume,
                     process_path(path),
                     name,
@@ -141,6 +158,7 @@ class LibrerCoreImportDataMixin:
 
         def readstring(source):
             chunks=[]
+            chunks_append=chunks.append
             while True:
                 char=source.read(1)
                 if not char:
@@ -148,7 +166,7 @@ class LibrerCoreImportDataMixin:
                 report_progress(1)
                 if char==b'\x00':
                     return b''.join(chunks).decode('latin1')
-                chunks.append(char)
+                chunks_append(char)
 
         self.log.info('caf_import:%s',pathcatname)
         if progress_callback:
@@ -223,10 +241,25 @@ class LibrerCoreImportDataMixin:
         record.cd_indexes={}
         record.scan_cd_info={}
         record._scan_packed=False
+        fs_names=record.fs_names
+        fs_sizes=record.fs_sizes
+        fs_times=record.fs_times
+        fs_parents=record.fs_parents
+        fs_codes=record.fs_codes
+        scan_cd_info=record.scan_cd_info
+        customdata=record.customdata
+        lut_encode=LUT_encode
+        lut_decode=LUT_decode
         file_count=0
         folder_count=0
         total_size=0
         explicit_nodes=set()
+        fs_names_append=fs_names.append
+        fs_sizes_append=fs_sizes.append
+        fs_times_append=fs_times.append
+        fs_parents_append=fs_parents.append
+        fs_codes_append=fs_codes.append
+        explicit_nodes_add=explicit_nodes.add
 
         for path,size,is_dir,is_file,is_symlink,is_bind,mtime,cd_index,cd_ok in entries:
             path=tuple(component for component in path if component not in ('',None))
@@ -237,63 +270,67 @@ class LibrerCoreImportDataMixin:
                 node_path=parent_path+(name,)
                 node_index=nodes.get(node_path)
                 if node_index is None:
-                    node_index=len(record.fs_names)
+                    node_index=len(fs_names)
                     nodes[node_path]=node_index
-                    record.fs_names.append(name)
-                    record.fs_sizes.append(0)
-                    record.fs_times.append(0)
-                    record.fs_parents.append(nodes[parent_path])
-                    record.fs_codes.append(LUT_encode[(True,False,False,False,False,False,False,False,False,False)])
+                    fs_names_append(name)
+                    fs_sizes_append(0)
+                    fs_times_append(0)
+                    fs_parents_append(nodes[parent_path])
+                    fs_codes_append(lut_encode[(True,False,False,False,False,False,False,False,False,False)])
                 if depth==len(path)-1:
                     size=int(size or 0)
-                    record.fs_sizes[node_index]=size
-                    record.fs_times[node_index]=int(mtime or 0)
-                    record.fs_codes[node_index]=LUT_encode[(bool(is_dir),bool(is_file),bool(is_symlink),bool(is_bind),False,False,False,False,False,False)]
+                    fs_sizes[node_index]=size
+                    fs_times[node_index]=int(mtime or 0)
+                    fs_codes[node_index]=lut_encode[(bool(is_dir),bool(is_file),bool(is_symlink),bool(is_bind),False,False,False,False,False,False)]
                     if cd_index is not None:
-                        record.scan_cd_info[node_index]={CD_OK_ID:bool(cd_ok),CD_INDEX_ID:cd_index}
+                        scan_cd_info[node_index]={CD_OK_ID:bool(cd_ok),CD_INDEX_ID:cd_index}
                 parent_path=node_path
 
-            explicit_nodes.add(node_index)
+            explicit_nodes_add(node_index)
 
-        subtree_sizes=[0]*len(record.fs_sizes)
-        for index in range(len(record.fs_sizes)-1,0,-1):
-            is_dir,is_file,is_symlink,is_bind,*_flags=LUT_decode[record.fs_codes[index]]
+        subtree_sizes=[0]*len(fs_sizes)
+        for index in range(len(fs_sizes)-1,0,-1):
+            is_dir,is_file,is_symlink,is_bind,*_flags=lut_decode[fs_codes[index]]
             if is_dir and (
-                index not in explicit_nodes or record.fs_sizes[index]==0
+                index not in explicit_nodes or fs_sizes[index]==0
             ):
-                record.fs_sizes[index]=subtree_sizes[index]
-            parent_index=record.fs_parents[index]
+                fs_sizes[index]=subtree_sizes[index]
+            parent_index=fs_parents[index]
             if parent_index>=0:
-                subtree_sizes[parent_index]+=record.fs_sizes[index]
+                subtree_sizes[parent_index]+=fs_sizes[index]
 
-        for index in range(1,len(record.fs_names)):
-            is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=LUT_decode[record.fs_codes[index]]
+        for index in range(1,len(fs_names)):
+            is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=lut_decode[fs_codes[index]]
             if is_file:
                 file_count+=1
-                total_size+=record.fs_sizes[index]
+                total_size+=fs_sizes[index]
             if is_dir:
                 folder_count+=1
         record.header.quant_files=file_count
         record.header.quant_folders=folder_count
         record.header.scanned_size=total_size
         record.header.items_names=len(record.filenames)
-        record.header.items_cd=len(record.customdata)
+        record.header.items_cd=len(customdata)
         customdata_stats_size=defaultdict(int)
         customdata_stats_refs=defaultdict(int)
+        customdata_stats_size_get=customdata_stats_size.get
+        customdata_stats_refs_get=customdata_stats_refs.get
         customdata_rules={
             cd_index:item[0] if isinstance(item,(tuple,list)) and item else 0
-            for cd_index,item in enumerate(record.customdata)
+            for cd_index,item in enumerate(customdata)
         }
-        for item in record.customdata:
+        customdata_rules_get=customdata_rules.get
+        for item in customdata:
             if isinstance(item,(tuple,list)) and len(item)>2:
                 rule_nr=item[0]
             else:
                 rule_nr=0
-            customdata_stats_size[rule_nr]+=asizeof(item)
-        for node_info in record.scan_cd_info.values():
+            customdata_stats_size[rule_nr]=customdata_stats_size_get(rule_nr,0)+asizeof(item)
+        for node_info in scan_cd_info.values():
             cd_index=node_info.get(CD_INDEX_ID)
             if cd_index is not None:
-                customdata_stats_refs[customdata_rules.get(cd_index,0)]+=1
+                rule_nr=customdata_rules_get(cd_index,0)
+                customdata_stats_refs[rule_nr]=customdata_stats_refs_get(rule_nr,0)+1
         record.header.cde_stats_size=dict(customdata_stats_size)
         record.header.cde_stats_refs=dict(customdata_stats_refs)
         record.filestructure=()
@@ -698,25 +735,30 @@ class LibrerCoreImportDataMixin:
     def caf_flat_entries(self,caf_names_dict):
         """Flatten Cathy folder IDs iteratively into path-based records."""
         entries=[]
+        entries_append=entries.append
         stack=[(0,())]
+        stack_append=stack.append
+        stack_pop=stack.pop
         visited_folders=set()
+        visited_folders_add=visited_folders.add
+        caf_names_dict_get=caf_names_dict.get
         while stack:
-            folder_id,parent_path=stack.pop()
+            folder_id,parent_path=stack_pop()
             if folder_id in visited_folders:
                 continue
-            visited_folders.add(folder_id)
+            visited_folders_add(folder_id)
             try:
-                rows=caf_names_dict.get(folder_id,())
+                rows=caf_names_dict_get(folder_id,())
                 for date,length,name in rows:
                     path=parent_path+(name,)
                     mtime=int(date)
                     if length<0:
                         child_id=abs(length)
-                        entries.append((path,0,True,False,False,False,mtime,None,False))
+                        entries_append((path,0,True,False,False,False,mtime,None,False))
                         if child_id not in visited_folders:
-                            stack.append((child_id,path))
+                            stack_append((child_id,path))
                     else:
-                        entries.append((path,int(length),False,True,False,False,mtime,None,False))
+                        entries_append((path,int(length),False,True,False,False,mtime,None,False))
             except Exception as exc:
                 self.log.warning('Cathy flat import error: %s',exc)
         return entries

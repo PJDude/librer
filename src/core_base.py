@@ -432,6 +432,14 @@ def record_header_column_totals(header):
         totals.append(total)
     return tuple(totals)
 
+def record_header_cache_stat_data(stat_result):
+    return {
+        'mtime_ns':stat_result.st_mtime_ns,
+        'ctime_ns':stat_result.st_ctime_ns,
+        'file_id':getattr(stat_result,'st_ino',0),
+        'record_size':stat_result.st_size,
+    }
+
 def record_header_cache_data(record):
     header_parts=getattr(record,'_record_header_parts',None)
     if (
@@ -441,15 +449,26 @@ def record_header_cache_data(record):
     ):
         header_parts=header_data_parts(record.header)
     cd_size,cd_refs=record_header_column_totals(record.header)
-    if record.header.items_cd and cd_size<=0:
+    if record.header.items_cd and (
+        cd_size<0
+        or (cd_size==0 and not getattr(record,'_loaded_header_from_cache',False))
+    ):
         measured_size=record._measure_customdata_entries_size()
         cd_size=measured_size if type(measured_size) is int and measured_size>=0 else -1
         record.header.cd_size=cd_size
-    if record.header.items_cd and cd_refs<=0:
-        if record.decompressed_filestructure or record.decompress_filestructure():
-            cd_refs=len(record.cd_indexes)
-        else:
-            cd_refs=-1
+    if record.header.items_cd and (
+        cd_refs<0
+        or (cd_refs==0 and not getattr(record,'_loaded_header_from_cache',False))
+    ):
+        filesystem_was_loaded=record.decompressed_filestructure
+        try:
+            if filesystem_was_loaded or record.decompress_filestructure():
+                cd_refs=len(record.cd_indexes)
+            else:
+                cd_refs=-1
+        finally:
+            if not filesystem_was_loaded:
+                record.unload_filestructure()
         record.header.cd_refs=cd_refs
     return {
         'header':dict(header_parts[0]),
@@ -461,6 +480,16 @@ def normalize_cd_indexes(index_data):
     if isinstance(index_data,dict):
         return {int(fs_index):cd_index for fs_index,cd_index in index_data.items() if cd_index is not None}
     return {fs_index:cd_index for fs_index,cd_index in enumerate(index_data) if cd_index is not None}
+
+def record_data_to_tuples(data):
+    if isinstance(data,(list,tuple)):
+        return tuple(record_data_to_tuples(item) for item in data)
+    if isinstance(data,dict):
+        return {
+            key:record_data_to_tuples(value)
+            for key,value in data.items()
+        }
+    return data
 
 def filesystem_data_has_root(filesystem_data):
     names=filesystem_data['names']

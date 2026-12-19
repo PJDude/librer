@@ -272,6 +272,7 @@ class LibrerCoreRecordOpsMixin:
         info_curr_quant = 0
         info_curr_size = 0
         header_cache_hits=0
+        header_cache_fallbacks=0
 
         self_create=self.create
         for file_name,size in sorted(self.record_files_list):
@@ -290,19 +291,47 @@ class LibrerCoreRecordOpsMixin:
                 file_stat=stat(file_path)
             except OSError:
                 file_stat=None
-            if cached_header and (
-                file_stat is None
-                or cached_header['mtime_ns']!=file_stat.st_mtime_ns
-                or cached_header['record_size']!=file_stat.st_size
-            ):
+            if cached_header and file_stat is None:
+                self.log.info(
+                    'discarding record header cache entry for %s: record is unavailable',
+                    file_name,
+                )
                 self.record_header_cache.pop(file_name,None)
                 cached_header=None
+            elif cached_header:
+                cached_signature={
+                    key:cached_header[key]
+                    for key in ('mtime_ns','ctime_ns','file_id','record_size')
+                }
+                current_signature=record_header_cache_stat_data(file_stat)
+                if current_signature!=cached_signature:
+                    changed_fields=tuple(
+                        key
+                        for key in cached_signature
+                        if cached_signature[key]!=current_signature[key]
+                    )
+                    self.log.info(
+                        'discarding stale record header cache entry for %s; '
+                        'changed fields: %s',
+                        file_name,
+                        ', '.join(changed_fields),
+                    )
+                    self.record_header_cache.pop(file_name,None)
+                    cached_header=None
 
-            if res:=new_record.load(file_path,header_cache=cached_header) :
+            load_error=new_record.load(file_path,header_cache=cached_header)
+            if cached_header and not new_record._loaded_header_from_cache:
+                header_cache_fallbacks+=1
+                self.log.info(
+                    'record header cache rejected for %s; loaded from record: %s',
+                    file_name,
+                    new_record._header_cache_rejection or 'cache entry was not accepted',
+                )
+            if load_error:
                 self.log.warning(f'removing (3): {file_name=}')
                 self.records.remove(new_record)
                 self.record_header_cache.pop(file_name,None)
-                load_errors.append(res)
+                load_errors.append(load_error)
             else:
                 header_cache_hits+=new_record._loaded_header_from_cache
                 try:
@@ -312,31 +341,43 @@ class LibrerCoreRecordOpsMixin:
                 if (
                     file_stat is not None
                     and loaded_stat is not None
-                    and loaded_stat.st_mtime_ns==file_stat.st_mtime_ns
-                    and loaded_stat.st_size==file_stat.st_size
+                    and record_header_cache_stat_data(loaded_stat)==record_header_cache_stat_data(file_stat)
                 ):
                     new_record.header.record_size=loaded_stat.st_size
-                    cached_header_data=record_header_cache_data(new_record)
-                    self.record_header_cache[file_name]={
-                        'mtime_ns':loaded_stat.st_mtime_ns,
-                        'version':new_record.header.data_format_version,
-                        **cached_header_data,
-                        'record_size':loaded_stat.st_size,
-                    }
+                    try:
+                        cached_header_data=record_header_cache_data(new_record)
+                    except Exception as cache_error:
+                        self.log.warning(
+                            'cannot build record header cache entry for %s: %s',
+                            file_name,
+                            cache_error,
+                        )
+                        self.record_header_cache.pop(file_name,None)
+                    else:
+                        self.record_header_cache[file_name]={
+                            **record_header_cache_stat_data(loaded_stat),
+                            'version':new_record.header.data_format_version,
+                            **cached_header_data,
+                        }
                 else:
+                    self.log.info(
+                        'not caching header for %s because the record changed while loading',
+                        file_name,
+                    )
                     self.record_header_cache.pop(file_name,None)
                 self_records_to_show_append( (new_record,info_curr_quant,info_curr_size,file_name) )
         self.update_sorted()
         self.log.info(
-            'record header cache used for %d of %d loaded records',
+            'record header cache used for %d of %d records; %d cached entries fell back to record reads',
             header_cache_hits,
             info_curr_quant,
+            header_cache_fallbacks,
         )
         self._write_record_header_cache()
 
-    def find_results_clean(self):
+    def search_results_clean(self):
         for record in self.records:
-            record.find_results_clean()
+            record.search_results_clean()
 
     def delete_record(self,record):
         file_path = record.file_path

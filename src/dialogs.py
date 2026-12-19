@@ -28,16 +28,66 @@
 
 from os import name as os_name
 import re
-from tkinter import Frame,Label,BooleanVar,DoubleVar,IntVar,StringVar,Toplevel,Canvas,Text
+from tkinter import Frame,Label,BooleanVar,DoubleVar,IntVar,StringVar,Toplevel,Canvas,Text,TclError,messagebox
 from tkinter.ttk import Button,Scrollbar,Progressbar,Checkbutton,Entry,Combobox,Radiobutton,Scale
 
 GEOMETRY_CONFIG_KEY='dialog_geometries'
 
 def set_geometry_by_parent(widget,parent):
-    x_offset = int(parent.winfo_rootx()+0.5*(parent.winfo_width()-widget.winfo_width()))
-    y_offset = int(parent.winfo_rooty()+0.5*(parent.winfo_height()-widget.winfo_height()))
+    screen_x=widget.winfo_vrootx()
+    screen_y=widget.winfo_vrooty()
+    x_offset=int(
+        parent.winfo_rootx()+0.5*(parent.winfo_width()-widget.winfo_width())
+    )-screen_x
+    y_offset=int(
+        parent.winfo_rooty()+0.5*(parent.winfo_height()-widget.winfo_height())
+    )-screen_y
 
-    widget.geometry(f'+{x_offset}+{y_offset}')
+    widget.geometry(f'{x_offset:+d}{y_offset:+d}')
+
+def raise_window_and_keep_visible(widget):
+    try:
+        if not widget.winfo_exists():
+            return
+
+        if widget.state()=='iconic':
+            widget.deiconify()
+        widget.update_idletasks()
+        screen_width=widget.winfo_vrootwidth() or widget.winfo_screenwidth()
+        screen_height=widget.winfo_vrootheight() or widget.winfo_screenheight()
+        screen_x=widget.winfo_vrootx()
+        screen_y=widget.winfo_vrooty()
+        if screen_width<=0 or screen_height<=0:
+            widget.lift()
+            return
+
+        min_width,min_height=widget.minsize()
+        if min_width>screen_width or min_height>screen_height:
+            widget.minsize(
+                min(min_width,screen_width),
+                min(min_height,screen_height),
+            )
+
+        current_width=widget.winfo_width()
+        current_height=widget.winfo_height()
+        width=current_width if current_width>1 else widget.winfo_reqwidth()
+        height=current_height if current_height>1 else widget.winfo_reqheight()
+        width=min(max(width,min_width,1),screen_width)
+        height=min(max(height,min_height,1),screen_height)
+        current_x=widget.winfo_rootx()
+        current_y=widget.winfo_rooty()
+        x=max(screen_x,min(current_x,screen_x+screen_width-width))
+        y=max(screen_y,min(current_y,screen_y+screen_height-height))
+
+        if (width,height,x,y)!=(current_width,current_height,current_x,current_y):
+            widget.geometry(
+                f'{width}x{height}{x-screen_x:+d}{y-screen_y:+d}'
+            )
+            widget.update_idletasks()
+
+        widget.lift()
+    except TclError:
+        return
 
 locked_by_child={}
 
@@ -59,7 +109,7 @@ class GenericDialog:
 
         self.focus=None
 
-        widget.iconphoto(True, *icon)
+        widget.iconphoto(False, *icon)
 
         widget.title(title)
         widget.bind('<Escape>', lambda event : self.hide() )
@@ -73,6 +123,7 @@ class GenericDialog:
         self.parent=parent
         self.geometry_key=geometry_key
         self.remember_geometry=True
+        self.visibility_changed=None
         try:
             self.geometry_config=self.parent._root().dialog_geometry_config
         except Exception:
@@ -270,7 +321,23 @@ class GenericDialog:
         global locked_by_child
         #print('\nlocked_by_child\n',[print(k,v) for k,v in locked_by_child.items()])
         if child_widget := locked_by_child[self.widget]:
+            raise_window_and_keep_visible(child_widget)
             child_widget.focus_set()
+        else:
+            raise_window_and_keep_visible(self.widget)
+
+    def activate(self):
+        state=self.widget.state()
+        if state=='withdrawn':
+            return False
+        if state=='iconic':
+            self.widget.deiconify()
+
+        raise_window_and_keep_visible(self.widget)
+        if self.focus and self.focus.winfo_exists():
+            self.bind_return_action(self.focus)
+            self.focus.focus_set()
+        return True
 
     def show(self,wait=True,*,defer_updates=False):
         if self.modal:
@@ -283,7 +350,10 @@ class GenericDialog:
         if self.modal and self.pre_show:
             self.pre_show(new_widget=widget)
 
-        widget.wm_transient(self.parent)
+        if self.modal:
+            widget.wm_transient(self.parent)
+        else:
+            widget.wm_transient('')
 
         global locked_by_child
         if self.modal:
@@ -305,21 +375,21 @@ class GenericDialog:
 
         self.wait_var.set(False)
         self.res_bool=False
+        was_visible=widget.state()!='withdrawn'
 
         try:
             widget.deiconify()
+            if not was_visible and self.visibility_changed:
+                self.visibility_changed(True)
             if not defer_updates:
                 widget.update()
         except Exception as e:
             print(e)
 
-        if self.focus:
-            self.bind_return_action(self.focus)
-            self.focus.focus_set()
-            #focus.focus_force()
-
         if not saved_geometry:
             set_geometry_by_parent(widget,self.parent)
+
+        self.activate()
 
         if self.do_command_after_show:
             commnad_res = self.do_command_after_show()
@@ -330,7 +400,7 @@ class GenericDialog:
 
         #windows re-show workaround
         try:
-            widget.iconphoto(True, *self.icon)
+            widget.iconphoto(False, *self.icon)
         except Exception as e:
             print(e)
 
@@ -351,7 +421,10 @@ class GenericDialog:
         else:
             #widget.grab_release()
 
+            was_visible=widget.state()!='withdrawn'
             widget.withdraw()
+            if was_visible and self.visibility_changed:
+                self.visibility_changed(False)
 
             try:
                 widget.update()
@@ -440,7 +513,8 @@ class ForeignImportDialog(_DialogOkAction, LabelDialog):
     """Ask whether foreign catalogs become one record or separate records.
 
     The name entry is enabled only for the combined mode. ``res_bool``,
-    ``res_separate``, ``res_name`` and ``res_compression`` describe the choice.
+    ``res_separate``, ``res_name``, ``res_compression`` and ``res_group``
+    describe the choice.
     """
 
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=480,min_height=240):
@@ -450,6 +524,7 @@ class ForeignImportDialog(_DialogOkAction, LabelDialog):
 
         self.mode_var=StringVar(value='combined')
         self.name_var=StringVar()
+        self.group_var=StringVar()
         self.compression_var=IntVar(value=9)
         self.empty_name_message='Enter a record name.'
 
@@ -482,8 +557,15 @@ class ForeignImportDialog(_DialogOkAction, LabelDialog):
         self.compression_scale.grid(row=4,column=1,padx=4,pady=2)
         self.compression_value.grid(row=4,column=2,sticky='e',padx=4,pady=2)
 
+        self.group_label=Label(self.area_main,text='Import group (blank for no group):',bg=self.bg_color,anchor='w')
+        self.group_combobox=Combobox(
+            self.area_main,textvariable=self.group_var,justify='left',state='normal',
+        )
+        self.group_label.grid(row=5,column=0,padx=5,pady=2,sticky='w')
+        self.group_combobox.grid(row=5,column=1,columnspan=2,padx=4,pady=2,sticky='news')
+
         self.error_label=Label(self.area_main,text='',bg=self.bg_color,fg='red',anchor='w')
-        self.error_label.grid(row=5,column=0,columnspan=2,padx=5,pady=2,sticky='w')
+        self.error_label.grid(row=6,column=0,columnspan=3,padx=5,pady=2,sticky='w')
 
         self.cancel_button.configure(text='Cancel')
         self.cancel_button.pack(side='right',anchor='n',padx=5,pady=5)
@@ -510,15 +592,21 @@ class ForeignImportDialog(_DialogOkAction, LabelDialog):
         self.res_separate=separate
         self.res_name='' if separate else name
         self.res_compression=compression
+        self.res_group=self.group_var.get() or None
         super().ok()
 
-    def show(self,title='',message='',initial_name='',compression=9,default_separate=False,empty_name_message=None):
+    def show(
+        self,title='',message='',initial_name='',compression=9,
+        default_separate=False,empty_name_message=None,initial_group=None,
+    ):
         self.res_bool=False
         self.res_separate=False
         self.res_name=''
         self.res_compression=compression
+        self.res_group=None
         self.mode_var.set('separate' if default_separate else 'combined')
         self.name_var.set(initial_name or '')
+        self.group_var.set(initial_group or '')
         self.compression_var.set(int(compression))
         if empty_name_message:
             self.empty_name_message=empty_name_message
@@ -651,6 +739,8 @@ class TextDialogInfo(GenericDialog):
         super().__init__(parent,icon,bg_color,'',pre_show,post_close,min_width,min_height,modal=modal)
 
         self.message = ''
+        self.copy_message_title = 'Copy'
+        self.copy_message_text = 'Copied to clipboard.'
 
         self.uplabel = Label(self.area_main,bg=self.bg_color,relief='groove', bd=2,anchor='w', justify='left')
         ############################################
@@ -684,24 +774,24 @@ class TextDialogInfo(GenericDialog):
         self.copy_button=Button(self.area_buttons, text='Copy', width=14, command=self.clip_copy_message )
         self.copy_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
 
-        self.find_next_butt=Button(self.area_mark, command=lambda : self.find_next_prev(1), width=1)
-        self.find_next_butt.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
+        self.text_search_next_button=Button(self.area_mark, command=lambda : self.navigate_text_search_matches(1), width=1)
+        self.text_search_next_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
 
-        self.find_info_var=StringVar()
-        self.find_info_var.set('-/-')
-        self.find_info_lab=Label(self.area_mark, textvariable=self.find_info_var, width=8,relief='groove',bd=2,bg=self.bg_color)
-        self.find_info_lab.pack(side='right', anchor='w',padx=2,pady=5,expand=1,fill='both')
+        self.text_search_info_var=StringVar()
+        self.text_search_info_var.set('-/-')
+        self.text_search_info_label=Label(self.area_mark, textvariable=self.text_search_info_var, width=8,relief='groove',bd=2,bg=self.bg_color)
+        self.text_search_info_label.pack(side='right', anchor='w',padx=2,pady=5,expand=1,fill='both')
 
-        self.find_prev_butt=Button(self.area_mark, command=lambda : self.find_next_prev(-1), width=1)
-        self.find_prev_butt.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
+        self.text_search_prev_button=Button(self.area_mark, command=lambda : self.navigate_text_search_matches(-1), width=1)
+        self.text_search_prev_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
 
-        self.find_cs_var=BooleanVar()
-        self.find_cs=Checkbutton(self.area_mark,text='C.S.',variable=self.find_cs_var, command=lambda : self.find_key_binding() )
-        self.find_cs.pack(side='right', anchor='e',padx=5,pady=5,expand='yes', fill='both')
+        self.text_search_case_sensitive_var=BooleanVar()
+        self.text_search_case_sensitive_checkbutton=Checkbutton(self.area_mark,text='C.S.',variable=self.text_search_case_sensitive_var, command=lambda : self.update_text_search_matches() )
+        self.text_search_case_sensitive_checkbutton.pack(side='right', anchor='e',padx=5,pady=5,expand='yes', fill='both')
 
-        self.find_var=StringVar()
-        self.find_entry=Entry(self.area_mark, textvariable=self.find_var, width=22)
-        self.find_entry.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
+        self.text_search_var=StringVar()
+        self.text_search_entry=Entry(self.area_mark, textvariable=self.text_search_var, width=22)
+        self.text_search_entry.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
 
         self.widget.bind('<KeyPress>',self.key_press)
         # The text widget is disabled while displaying its contents, so it may
@@ -715,11 +805,11 @@ class TextDialogInfo(GenericDialog):
         self.text_search_pool=[]
         self.text_search_pool_index=0
 
-        self.find_lab=Label(self.area_mark)
-        self.find_lab.pack(side='right', anchor='e',padx=5,pady=5,expand='yes', fill='both')
+        self.text_search_label=Label(self.area_mark)
+        self.text_search_label.pack(side='right', anchor='e',padx=5,pady=5,expand='yes', fill='both')
 
         try:
-            self.find_lab.configure(text='Mark:',compound='left')
+            self.text_search_label.configure(text='Mark:',compound='left')
         except Exception as e:
             print(e)
 
@@ -730,17 +820,19 @@ class TextDialogInfo(GenericDialog):
         self.focus=self.cancel_button
 
     def key_press_f3(self,event):
-        self.find_next_prev(1)
+        self.navigate_text_search_matches(1)
         self.text.focus_set()
+        return 'break'
 
     def key_press_Shift_f3(self,event):
-        self.find_next_prev(-1)
+        self.navigate_text_search_matches(-1)
         self.text.focus_set()
+        return 'break'
 
     def copy_text_selection(self,event=None):
         try:
             selection=self.text.get('sel.first','sel.last')
-        except Exception:
+        except TclError:
             return 'break'
 
         self.clip_copy(selection)
@@ -749,25 +841,26 @@ class TextDialogInfo(GenericDialog):
     def key_press(self,event):
         #print('key_press dialogs')
 
-        key=event.keysym
-        if event.state & 0x4 and key in ('c','C','Insert'):
+        if event.state & 0x4:
             return
 
-        if key not in ("F3",'Up','Down','Next','Prior','Home','End','Delete','BackSpace'):
-            if event.widget!=self.find_entry:
-                self.find_var.set(self.find_var.get() + event.char)
-                self.find_entry.icursor('end')
+        key=event.keysym
 
-            self.find_entry.focus_set()
-            self.find_key_binding(event)
+        if key not in ("F3",'Up','Down','Next','Prior','Home','End','Delete','BackSpace'):
+            if event.widget!=self.text_search_entry:
+                self.text_search_var.set(self.text_search_var.get() + event.char)
+                self.text_search_entry.icursor('end')
+
+            self.text_search_entry.focus_set()
+            self.update_text_search_matches(event)
         elif key in ('Delete','BackSpace'):
-            self.find_key_binding(event)
+            self.update_text_search_matches(event)
         elif key == 'Home':
             self.text.see('0.0')
         elif key == 'End':
             self.text.see('end')
 
-    def find_next_prev(self,mod):
+    def navigate_text_search_matches(self,mod):
         text_search_pool_len = len(self.text_search_pool)
         self_text = self.text
         self.text.tag_remove("found_sel", "1.0", 'end')
@@ -780,17 +873,17 @@ class TextDialogInfo(GenericDialog):
 
             self_text.see(start_index)
 
-            self.find_info_var.set(f'{self.text_search_pool_index+1}/{text_search_pool_len}')
+            self.text_search_info_var.set(f'{self.text_search_pool_index+1}/{text_search_pool_len}')
 
             _ = [self.text.tag_add("found", si, ei) for si, ei in self.text_search_pool]
 
             self.text.tag_remove("found", start_index, end_index)
             self_text.tag_add("found_sel", start_index, end_index)
         else:
-            self.find_info_var.set('-/-')
+            self.text_search_info_var.set('-/-')
 
-    def find_key_binding(self,event=None):
-        search_str = self.find_var.get()
+    def update_text_search_matches(self,event=None):
+        search_str = self.text_search_var.get()
         self_text = self.text
         self_text_search = self_text.search
         self_text_tag_add = self_text.tag_add
@@ -804,7 +897,7 @@ class TextDialogInfo(GenericDialog):
             len_search_str = len(search_str)
 
             while True:
-                start_index = self_text_search(search_str, start_index, 'end',nocase=0 if self.find_cs_var.get() else 1)
+                start_index = self_text_search(search_str, start_index, 'end',nocase=0 if self.text_search_case_sensitive_var.get() else 1)
                 if not start_index:
                     break
                 end_index = f"{start_index}+{len_search_str}c"
@@ -813,11 +906,19 @@ class TextDialogInfo(GenericDialog):
 
                 start_index = end_index
 
-        self.find_next_prev(1)
+        self.navigate_text_search_matches(1)
 
     def clip_copy_message(self):
-        self.clip_copy(self.message)
-        self.copy_button.configure(state='disabled')
+        try:
+            copied_text=self.text.get('sel.first','sel.last')
+        except TclError:
+            copied_text=self.text.get('1.0','end-1c')
+        self.clip_copy(copied_text)
+        messagebox.showinfo(
+            self.copy_message_title,
+            self.copy_message_text,
+            parent=self.widget,
+        )
 
     def set_content(self,title='',message='',uplabel_text=''):
         self.widget.title(title)
@@ -837,8 +938,8 @@ class TextDialogInfo(GenericDialog):
         self_text.configure(state='disabled')
 
         self.copy_button.configure(state='normal')
-        self.find_var.set('')
-        self.find_key_binding()
+        self.text_search_var.set('')
+        self.update_text_search_matches()
         self.focus = self_text
 
     def show(self,title='',message='',uplabel_text='',wait=True):

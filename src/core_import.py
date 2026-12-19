@@ -118,7 +118,7 @@ class LibrerCoreImportMixin:
         normalized_rows=[vvv_row(row) for row in volumeset]
         filenames=set()
         cd_set={row[4] for row in normalized_rows}
-        new_record.customdata = [(0,0,cd_elem) for cd_elem in sorted(cd_set)]
+        new_record.customdata = tuple((0,0,cd_elem) for cd_elem in sorted(cd_set))
         customdata_helper={value:index for index,value in enumerate(new_record.customdata)}
         imported_entries=[]
         for path_elems,name,size,mtime,descr in normalized_rows:
@@ -183,7 +183,7 @@ class LibrerCoreImportMixin:
         normalized_rows=[(volume_name,vvv_row(row)) for volume_name,row in volume_rows]
         filenames=set()
         cd_set={row[4] for _volume_name,row in normalized_rows}
-        new_record.customdata = [(0,0,cd_elem) for cd_elem in sorted(cd_set)]
+        new_record.customdata = tuple((0,0,cd_elem) for cd_elem in sorted(cd_set))
         customdata_helper={value:index for index,value in enumerate(new_record.customdata)}
         imported_entries=[]
         for volume_name,(path_elems,name,size,mtime,descr) in normalized_rows:
@@ -346,7 +346,7 @@ class LibrerCoreImportMixin:
 
         new_record.header.scan_path = 'Imported from "Where Is It?"'
 
-        new_record.customdata = [(0,0,cd_elem) for cd_elem in cd_set]
+        new_record.customdata = tuple((0,0,cd_elem) for cd_elem in cd_set)
 
         customdata_helper={value:index for index,value in enumerate(new_record.customdata)}
 

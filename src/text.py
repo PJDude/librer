@@ -362,13 +362,13 @@ class LANGUAGES:
             'it': 'Annulla la ricerca.',
             'fr': 'Annuler la recherche.'
         },
-        'Searching': {
-            'pl': 'Szukanie',
-            'es': 'Buscando',
-            'ru': 'Поиск',
-            'de': 'Suche',
-            'it': 'Ricerca in corso',
-            'fr': 'Recherche'
+        'Search options': {
+            'pl': 'Opcje wyszukiwania',
+            'es': 'Opciones de búsqueda',
+            'ru': 'Параметры поиска',
+            'de': 'Suchoptionen',
+            'it': 'Opzioni di ricerca',
+            'fr': 'Options de recherche'
         },
         'Scanning': {
             'pl': 'Skanowanie',
@@ -386,21 +386,21 @@ class LANGUAGES:
             'it': 'Chiudi la finestra di dialogo dopo la ricerca.',
             'fr': 'Fermer la boîte de dialogue après la recherche.'
         },
-        'Show results dialog after searching': {
-            'pl': 'Pokaż okno wyników po zakończeniu wyszukiwania.',
-            'es': 'Mostrar el diálogo de resultados después de la búsqueda.',
-            'ru': 'Показать диалог с результатами после поиска.',
-            'de': 'Ergebnisdialog nach der Suche anzeigen.',
-            'it': 'Mostra la finestra dei risultati dopo la ricerca.',
-            'fr': 'Afficher la boîte de dialogue des résultats après la recherche.'
+        'Show search results dialog after searching': {
+            'pl': 'Pokaż okno wyników wyszukiwania po zakończeniu wyszukiwania.',
+            'es': 'Mostrar el diálogo de resultados de búsqueda después de la búsqueda.',
+            'ru': 'Показать диалог результатов поиска после поиска.',
+            'de': 'Suchergebnisdialog nach der Suche anzeigen.',
+            'it': 'Mostra la finestra dei risultati della ricerca al termine della ricerca.',
+            'fr': 'Afficher la boîte de dialogue des résultats de recherche après la recherche.'
         },
-        'Expand record on search results dialog': {
-            'pl': 'Rozwiń rekord w oknie wyników wyszukiwania.',
-            'es': 'Expandir el registro en el diálogo de resultados de búsqueda.',
-            'ru': 'Развернуть запись в окне результатов поиска.',
-            'de': 'Datensatz im Suchergebnisdialog erweitern.',
-            'it': 'Espandi il record nella finestra dei risultati di ricerca.',
-            'fr': 'Développer l’enregistrement dans la boîte de dialogue des résultats de recherche.'
+        'Expand records in search results': {
+            'pl': 'Rozwijaj rekordy w wynikach wyszukiwania.',
+            'es': 'Expandir registros en los resultados de búsqueda.',
+            'ru': 'Разворачивать записи в результатах поиска.',
+            'de': 'Datensätze in den Suchergebnissen erweitern.',
+            'it': 'Espandi i record nei risultati di ricerca.',
+            'fr': 'Développer les enregistrements dans les résultats de recherche.'
         },
         'Files': {
             'pl': 'Pliki',
@@ -786,6 +786,14 @@ class LANGUAGES:
             'it':'Copiato negli appunti:',
             'fr':'Copié dans le presse-papiers:',
         },
+        'Copied to clipboard.':{
+            'pl':'Skopiowano do schowka.',
+            'es':'Copiado al portapapeles.',
+            'ru':'Скопировано в буфер обмена.',
+            'de':'In die Zwischenablage kopiert.',
+            'it':'Copiato negli appunti.',
+            'fr':'Copié dans le presse-papiers.',
+        },
         'Copy':{
             'pl':'Kopiuj',
             'es':'Copiar',
@@ -828,6 +836,38 @@ class LANGUAGES:
         },
         'Group assignment failed':{
             'pl':'Nie udało się przypisać rekordu do grupy',
+        },
+        'Import group (blank for no group):':{
+            'pl':'Grupa importu (puste pole oznacza brak grupy):',
+            'es':'Grupo de importación (en blanco para no asignar grupo):',
+            'ru':'Группа импорта (пусто — без группы):',
+            'de':'Importgruppe (leer lassen für keine Gruppe):',
+            'it':'Gruppo di importazione (vuoto per nessun gruppo):',
+            'fr':'Groupe d’importation (laisser vide pour aucun groupe):',
+        },
+        'Choose a group for the imported records. Leave blank for no group.':{
+            'pl':'Wybierz grupę dla importowanych rekordów. Pozostaw puste, aby nie przypisywać ich do grupy.',
+            'es':'Elige un grupo para los registros importados. Déjalo en blanco para no asignar ningún grupo.',
+            'ru':'Выберите группу для импортированных записей. Оставьте поле пустым, чтобы не назначать группу.',
+            'de':'Wählen Sie eine Gruppe für die importierten Datensätze. Lassen Sie das Feld leer, wenn keine Gruppe zugewiesen werden soll.',
+            'it':'Scegli un gruppo per i record importati. Lascia vuoto per non assegnare alcun gruppo.',
+            'fr':'Choisissez un groupe pour les enregistrements importés. Laissez vide pour ne choisir aucun groupe.',
+        },
+        'Type a group name to create it. Leave blank for no group.':{
+            'pl':'Wpisz nazwę grupy, aby ją utworzyć. Pozostaw puste, aby nie przypisywać do grupy.',
+            'es':'Escribe un nombre para crear un grupo. Déjalo en blanco para no asignar ningún grupo.',
+            'ru':'Введите название, чтобы создать группу. Оставьте поле пустым, чтобы не назначать группу.',
+            'de':'Geben Sie einen Namen ein, um eine Gruppe zu erstellen. Lassen Sie das Feld leer, wenn keine Gruppe zugewiesen werden soll.',
+            'it':'Inserisci un nome per creare un gruppo. Lascia vuoto per non assegnare alcun gruppo.',
+            'fr':'Saisissez un nom pour créer un groupe. Laissez vide pour ne choisir aucun groupe.',
+        },
+        'Import records':{
+            'pl':'Import rekordów',
+            'es':'Importar registros',
+            'ru':'Импорт записей',
+            'de':'Datensätze importieren',
+            'it':'Importa record',
+            'fr':'Importer des enregistrements',
         },
         'Creating dialog ...':{
             'pl':'Tworzenie dialogu" ... ',
@@ -1629,7 +1669,7 @@ class LANGUAGES:
             'it': 'Nessun record.',
             'fr': 'Aucun enregistrement.',
         },
-        'No search results\nClick to open find dialog.': {
+        'No search results\nClick to open search dialog.': {
             'pl': 'Brak wyników wyszukiwania\nKliknij by otworzyć dialog wyszukiwania.',
             'es': 'Sin resultados de búsqueda\nHaz clic para abrir el cuadro de búsqueda.',
             'ru': 'Нет результатов поиска\nНажмите, чтобы открыть диалог поиска.',
@@ -1976,6 +2016,54 @@ class LANGUAGES:
             'de': 'Suchfortschritt',
             'it': 'Progresso della ricerca',
             'fr': 'Progrès de la recherche'
+        },
+        'Searching...': {
+            'pl': 'Wyszukiwanie...',
+            'es': 'Buscando...',
+            'ru': 'Выполняется поиск...',
+            'de': 'Suche läuft...',
+            'it': 'Ricerca in corso...',
+            'fr': 'Recherche en cours...'
+        },
+        'Building search results...': {
+            'pl': 'Tworzenie listy wyników wyszukiwania...',
+            'es': 'Creando los resultados de búsqueda...',
+            'ru': 'Формирование результатов поиска...',
+            'de': 'Suchergebnisse werden erstellt...',
+            'it': 'Creazione dei risultati di ricerca...',
+            'fr': 'Création des résultats de recherche...'
+        },
+        'Selecting search result...': {
+            'pl': 'Wybieranie wyniku wyszukiwania...',
+            'es': 'Seleccionando el resultado de búsqueda...',
+            'ru': 'Выбор результата поиска...',
+            'de': 'Suchergebnis wird ausgewählt...',
+            'it': 'Selezione del risultato di ricerca...',
+            'fr': 'Sélection du résultat de recherche...'
+        },
+        'Locating search result...': {
+            'pl': 'Odszukiwanie wyniku wyszukiwania...',
+            'es': 'Buscando el resultado de búsqueda...',
+            'ru': 'Поиск результата...',
+            'de': 'Suchergebnis wird gesucht...',
+            'it': 'Ricerca del risultato...',
+            'fr': 'Localisation du résultat de recherche...'
+        },
+        'No results matching search criteria.': {
+            'pl': 'Brak wyników pasujących do kryteriów wyszukiwania.',
+            'es': 'No hay resultados que coincidan con los criterios de búsqueda.',
+            'ru': 'Нет результатов, соответствующих критериям поиска.',
+            'de': 'Keine Ergebnisse entsprechen den Suchkriterien.',
+            'it': 'Nessun risultato corrisponde ai criteri di ricerca.',
+            'fr': 'Aucun résultat ne correspond aux critères de recherche.'
+        },
+        'Search result is no longer available in the tree.': {
+            'pl': 'Wynik wyszukiwania nie jest już dostępny w drzewie.',
+            'es': 'El resultado de búsqueda ya no está disponible en el árbol.',
+            'ru': 'Результат поиска больше недоступен в дереве.',
+            'de': 'Das Suchergebnis ist im Baum nicht mehr verfügbar.',
+            'it': 'Il risultato della ricerca non è più disponibile nell’albero.',
+            'fr': 'Le résultat de recherche n’est plus disponible dans l’arborescence.'
         },
         'Search range': {
             'pl': 'Zakres przeszukiwania',
@@ -2767,29 +2855,77 @@ class LANGUAGES:
             'it': 'File senza Dati Utente',
             'fr': 'Fichiers sans Données Utilisateur'
         },
-        'Find ...': {
-            'pl': 'Szukaj',
+        'Search ...': {
+            'pl': 'Szukaj ...',
             'es': 'Buscar ...',
-            'ru': 'Найти ...',
+            'ru': 'Поиск ...',
             'de': 'Suchen ...',
-            'it': 'Trova ...',
+            'it': 'Cerca ...',
             'fr': 'Rechercher ...'
         },
-        'Find next': {
-            'pl': 'Znajdź następny',
-            'es': 'Buscar siguiente',
-            'ru': 'Найти следующий',
-            'de': 'Nächste finden',
-            'it': 'Trova successivo',
-            'fr': 'Trouver suivant'
+        'Next search result': {
+            'pl': 'Następny wynik wyszukiwania',
+            'es': 'Siguiente resultado de búsqueda',
+            'ru': 'Следующий результат поиска',
+            'de': 'Nächstes Suchergebnis',
+            'it': 'Risultato di ricerca successivo',
+            'fr': 'Résultat de recherche suivant'
         },
-        'Find prev': {
-            'pl': 'Znajdź poprzedni',
-            'es': 'Buscar anterior',
-            'ru': 'Найти предыдущий',
-            'de': 'Vorheriges finden',
-            'it': 'Trova precedente',
-            'fr': 'Trouver précédent'
+        'Previous search result': {
+            'pl': 'Poprzedni wynik wyszukiwania',
+            'es': 'Resultado de búsqueda anterior',
+            'ru': 'Предыдущий результат поиска',
+            'de': 'Vorheriges Suchergebnis',
+            'it': 'Risultato di ricerca precedente',
+            'fr': 'Résultat de recherche précédent'
+        },
+        'Show search results': {
+            'pl': 'Pokaż wyniki wyszukiwania',
+            'es': 'Mostrar resultados de búsqueda',
+            'ru': 'Показать результаты поиска',
+            'de': 'Suchergebnisse anzeigen',
+            'it': 'Mostra i risultati della ricerca',
+            'fr': 'Afficher les résultats de recherche'
+        },
+        "Show 'Size' column in search results": {
+            'pl': 'Pokaż kolumnę „Rozmiar” w wynikach wyszukiwania',
+            'es': 'Mostrar la columna «Tamaño» en los resultados de búsqueda',
+            'ru': 'Показывать столбец «Размер» в результатах поиска',
+            'de': 'Die Spalte „Größe“ in den Suchergebnissen anzeigen',
+            'it': 'Mostra la colonna «Dimensione» nei risultati di ricerca',
+            'fr': 'Afficher la colonne « Taille » dans les résultats de recherche'
+        },
+        "Show 'Time' column in search results": {
+            'pl': 'Pokaż kolumnę „Czas” w wynikach wyszukiwania',
+            'es': 'Mostrar la columna «Hora» en los resultados de búsqueda',
+            'ru': 'Показывать столбец «Время» в результатах поиска',
+            'de': 'Die Spalte „Zeit“ in den Suchergebnissen anzeigen',
+            'it': 'Mostra la colonna «Ora» nei risultati di ricerca',
+            'fr': 'Afficher la colonne « Heure » dans les résultats de recherche'
+        },
+        'Next match': {
+            'pl': 'Następne dopasowanie',
+            'es': 'Coincidencia siguiente',
+            'ru': 'Следующее совпадение',
+            'de': 'Nächster Treffer',
+            'it': 'Corrispondenza successiva',
+            'fr': 'Correspondance suivante'
+        },
+        'Previous match': {
+            'pl': 'Poprzednie dopasowanie',
+            'es': 'Coincidencia anterior',
+            'ru': 'Предыдущее совпадение',
+            'de': 'Vorheriger Treffer',
+            'it': 'Corrispondenza precedente',
+            'fr': 'Correspondance précédente'
+        },
+        'index of selected text match / total matches': {
+            'pl': 'indeks wybranego dopasowania tekstu / liczba dopasowań',
+            'es': 'índice de coincidencia de texto seleccionada / coincidencias totales',
+            'ru': 'индекс выбранного текстового совпадения / всего совпадений',
+            'de': 'Index des ausgewählten Texttreffers / Treffer insgesamt',
+            'it': 'indice della corrispondenza di testo selezionata / corrispondenze totali',
+            'fr': 'index de la correspondance textuelle sélectionnée / correspondances totales'
         },
         'Found Files': {
             'pl': 'Znaleziono plików',
@@ -2839,13 +2975,13 @@ class LANGUAGES:
             'it': 'Imposta predefiniti',
             'fr': 'Définir les valeurs par défaut',
         },
-        "Select first found item after searching": {
-            "pl": "Wybierz pierwszy znaleziony element po wyszukiwaniu",
-            "es": "Seleccionar el primer elemento encontrado después de buscar",
-            "ru": "Выбрать первый найденный элемент после поиска",
-            "de": "Ersten gefundenen Artikel nach der Suche auswählen",
-            "it": "Seleziona il primo elemento trovato dopo la ricerca",
-            "fr": "Sélectionner le premier élément trouvé après la recherche"
+        "Select first search result after searching": {
+            "pl": "Wybierz pierwszy wynik wyszukiwania",
+            "es": "Seleccionar el primer resultado de búsqueda",
+            "ru": "Выбрать первый результат поиска",
+            "de": "Erstes Suchergebnis auswählen",
+            "it": "Seleziona il primo risultato della ricerca",
+            "fr": "Sélectionner le premier résultat de recherche"
         },
         '% File criteria': {
             'pl': 'Kryteria dla plików (%)',
@@ -3087,6 +3223,22 @@ class LANGUAGES:
             'it': 'Mostra o nascondi la colonna dello spazio libero\nnell’elenco dei record.',
             'fr': 'Afficher ou masquer la colonne d’espace libre\ndans la liste des enregistrements.'
         },
+        'Show or hide the size column in the search results window.': {
+            'pl': 'Pokaż lub ukryj kolumnę rozmiaru w oknie wyników wyszukiwania.',
+            'es': 'Mostrar u ocultar la columna de tamaño en la ventana de resultados de búsqueda.',
+            'ru': 'Показывать или скрывать столбец размера в окне результатов поиска.',
+            'de': 'Die Spalte für die Größe im Suchergebnisfenster ein- oder ausblenden.',
+            'it': 'Mostra o nascondi la colonna della dimensione nella finestra dei risultati della ricerca.',
+            'fr': 'Afficher ou masquer la colonne de taille dans la fenêtre des résultats de recherche.'
+        },
+        'Show or hide the time column in the search results window.': {
+            'pl': 'Pokaż lub ukryj kolumnę czasu modyfikacji w oknie wyników wyszukiwania.',
+            'es': 'Mostrar u ocultar la columna de hora en la ventana de resultados de búsqueda.',
+            'ru': 'Показывать или скрывать столбец времени в окне результатов поиска.',
+            'de': 'Die Zeitspalte im Suchergebnisfenster ein- oder ausblenden.',
+            'it': 'Mostra o nascondi la colonna dell’ora nella finestra dei risultati della ricerca.',
+            'fr': 'Afficher ou masquer la colonne de l’heure dans la fenêtre des résultats de recherche.'
+        },
         'Default compression for new records from scans and imports.\nHigher levels make records smaller, but take longer to save.': {
             'pl': 'Domyślna kompresja nowych rekordów ze skanowania\ni importu. Wyższy poziom zmniejsza pliki, ale\nwydłuża ich zapisywanie.',
             'es': 'Compresión predeterminada de registros nuevos\ncreados al escanear o importar. Un nivel mayor reduce\nel tamaño, pero tarda más en guardar.',
@@ -3167,26 +3319,26 @@ class LANGUAGES:
             'it': 'Chiudi la finestra di ricerca al termine.',
             'fr': 'Fermer la fenêtre de recherche à la fin.'
         },
-        'Show the results dialog after searching finishes.': {
-            'pl': 'Po zakończeniu wyszukiwania pokaż okno wyników.',
-            'es': 'Muestra el diálogo de resultados al terminar.',
-            'ru': 'Показать диалог результатов после завершения поиска.',
-            'de': 'Den Ergebnisdialog nach der Suche anzeigen.',
-            'it': 'Mostra la finestra dei risultati al termine.',
-            'fr': 'Afficher la fenêtre des résultats à la fin.'
+        'Show the search results dialog after searching finishes.': {
+            'pl': 'Po zakończeniu wyszukiwania pokaż okno wyników wyszukiwania.',
+            'es': 'Muestra el diálogo de resultados de búsqueda al terminar.',
+            'ru': 'Показать диалог результатов поиска после завершения поиска.',
+            'de': 'Den Suchergebnisdialog nach der Suche anzeigen.',
+            'it': 'Mostra la finestra dei risultati della ricerca al termine.',
+            'fr': 'Afficher la fenêtre des résultats de recherche à la fin.'
         },
-        'Select the first matching item after a search.': {
-            'pl': 'Po wyszukiwaniu zaznacz pierwszy pasujący element.',
-            'es': 'Selecciona el primer elemento coincidente al terminar.',
-            'ru': 'Выбрать первый найденный элемент после поиска.',
+        'Select the first search result after searching.': {
+            'pl': 'Po wyszukiwaniu zaznacz pierwszy wynik wyszukiwania.',
+            'es': 'Selecciona el primer resultado de búsqueda al terminar.',
+            'ru': 'Выбрать первый результат поиска после его завершения.',
             'de': 'Nach der Suche den ersten Treffer auswählen.',
             'it': 'Seleziona il primo risultato dopo la ricerca.',
             'fr': 'Sélectionner le premier résultat après la recherche.'
         },
-        'Expand records containing matches in the results dialog.': {
-            'pl': 'Rozwijaj rekordy zawierające wyniki w oknie wyników.',
-            'es': 'Expande los registros con coincidencias en resultados.',
-            'ru': 'Разворачивать записи с результатами в окне поиска.',
+        'Expand records containing matches in the search results dialog.': {
+            'pl': 'Rozwijaj rekordy zawierające wyniki w oknie wyników wyszukiwania.',
+            'es': 'Expande los registros con coincidencias en los resultados de búsqueda.',
+            'ru': 'Разворачивать записи с результатами в окне результатов поиска.',
             'de': 'Datensätze mit Treffern im Ergebnisdialog ausklappen.',
             'it': 'Espandi nel risultato i record che contengono corrispondenze.',
             'fr': 'Développer les enregistrements avec des résultats.'

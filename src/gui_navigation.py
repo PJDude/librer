@@ -26,13 +26,31 @@
 
 """GuiNavigation methods extracted from librer.py."""
 from librer import *
+from tkinter import TclError
 from gui_decorators import block, block_and_log, key_press_guard, logwrapper, restore_status_line
 
 class GuiNavigationMixin:
+    _text_input_classes=frozenset({
+        'Entry','TEntry','Text','Combobox','TCombobox','Spinbox','TSpinbox',
+    })
+
+    def bind_app_shortcut(self,sequence,command,ignore_text_input=False):
+        def handle_shortcut(event):
+            if ignore_text_input and event.widget.winfo_class() in self._text_input_classes:
+                return
+            if self.block_processing_stack:
+                return 'break'
+            command()
+            return 'break'
+
+        self.main.bind_all(sequence,handle_shortcut,add='+')
+
     def focusin(self):
         if self.main_locked_by_child:
+            raise_window_and_keep_visible(self.main_locked_by_child)
             self.main_locked_by_child.focus_set()
         else:
+            raise_window_and_keep_visible(self.main)
             self.tree.focus_set()
     def unpost(self):
         self.hide_tooltip()
@@ -116,6 +134,20 @@ class GuiNavigationMixin:
 
         subpath_list.reverse()
         return (item,current_record_name,subpath_list)
+    def get_selected_tree_group(self):
+        tree=self.tree
+        selected_items=tree.selection()
+        item=selected_items[0] if selected_items else tree.focus()
+        if not item:
+            return None
+
+        if tree.tag_has(self.GROUP,item):
+            values=tree.item(item,'values')
+            return values[0] if values else None
+
+        record_item,_,_=self.get_item_record(item)
+        record=self.item_to_record.get(record_item)
+        return librer_core.get_record_group(record) if record else None
     def show_tooltips_tree(self,event):
         self.unschedule_tooltips_tree(event)
         self.menubar_unpost()
@@ -298,7 +330,7 @@ class GuiNavigationMixin:
             'import':'normal',
             'new_group':'normal',
             'assign_group':'normal' if can_select_record and groups_available else 'disabled',
-            'find':'normal' if records_available else 'disabled',
+            'search':'normal' if records_available else 'disabled',
             'about':'normal',
             'license':'normal',
         }
@@ -321,6 +353,7 @@ class GuiNavigationMixin:
 
         try:
             self.status('exiting ...')
+            self.save_search_dialog_configuration()
             self.cfg.set(CFG_last_dir,self.last_dir)
             self.cfg.set(CFG_geometry,str(self.main.geometry()))
             self.status('saving config ...')
@@ -344,33 +377,133 @@ class GuiNavigationMixin:
         self.theme_var.set(self.settings_theme_original)
 
         dialog.show(STR('Settings'))
-    def finder_wrapper_show(self,from_main=True):
-        if librer_core.records:
-
-            if self.any_valid_find_results and from_main and self.all_records_find_results_can_show:
-                self.find_show_results_core()
-            else:
-                self.finder_wrapper_show_finder()
+    def show_search_dialog(self,from_main=True):
+        if not self.search_in_progress and not self.block_processing_stack and librer_core.records:
+            self._show_search_dialog()
     @block
-    def finder_wrapper_show_finder(self):
-        dialog = self.get_find_dialog()
+    def _show_search_dialog(self):
+        if self.search_in_progress:
+            return
+        dialog = self.get_search_dialog()
 
-        self.find_dialog_shown=True
-        self.find_mod()
+        self.search_dialog_shown=True
+        self.search_parameters_changed()
         self.searching_aborted = False
 
-        dialog.show('Find')
-        self.store_text_dialog_fields(self.text_dialog_on_find)
+        self.get_search_results_dialog().show(wait=False)
+        dialog.show(wait=False)
+        self.store_text_dialog_fields(self.text_dialog_on_search)
 
-        self.find_dialog_shown=False
-    def find_close(self):
-        self.find_dialog.hide()
+    def close_search_dialog(self):
+        if self.search_in_progress or self.block_processing_stack:
+            return
+        self.save_search_dialog_configuration(write=True)
+        self.search_dialog.hide()
+        self.search_dialog_shown=False
+    def restore_modeless_dialogs(self):
+        if self.cfg.get(CFG_KEY_SHOW_CUSTOM_DATA_DIALOG):
+            self._request_custom_data_preview(
+                self.tree.focus(),
+                open_dialog=True,
+            )
+
+        if self.cfg.get(CFG_KEY_SHOW_SEARCH_RESULTS_DIALOG):
+            self.get_search_results_dialog().show(wait=False)
+
+        if self.cfg.get(CFG_KEY_SHOW_SEARCH_DIALOG):
+            dialog=self.get_search_dialog()
+            self.search_dialog_shown=True
+            self.search_parameters_changed()
+            self.searching_aborted=False
+            self.store_text_dialog_fields(self.text_dialog_on_search)
+            dialog.show(wait=False)
+    def _set_search_ui_busy(self,busy):
+        if self.search_dialog_created:
+            if busy:
+                widget_states={}
+                stack=[self.search_dialog.widget]
+                stateful_classes={
+                    'TButton','TCheckbutton','TCombobox','TEntry','TRadiobutton',
+                }
+                while stack:
+                    parent=stack.pop()
+                    for widget in parent.winfo_children():
+                        stack.append(widget)
+                        if widget.winfo_class() not in stateful_classes:
+                            continue
+                        try:
+                            widget_states[widget]=widget.cget('state')
+                            widget.configure(state='disabled')
+                        except TclError:
+                            continue
+                self._search_dialog_widget_states=widget_states
+            else:
+                for widget,state in getattr(self,'_search_dialog_widget_states',{}).items():
+                    try:
+                        if widget.winfo_exists():
+                            widget.configure(state=state)
+                    except TclError:
+                        continue
+                self._search_dialog_widget_states={}
+
+        if self.search_results_dialog_created:
+            if busy:
+                self._search_results_tree_was_disabled=self.results_tree.instate(
+                    ('disabled',)
+                )
+                if not self._search_results_tree_was_disabled:
+                    self.results_tree.state(('disabled',))
+            elif not getattr(self,'_search_results_tree_was_disabled',True):
+                self.results_tree.state(('!disabled',))
+                self._search_results_tree_was_disabled=True
+
+            state='disabled' if busy else 'normal'
+            for button in (
+                self.results_clear_button,
+                self.results_save_button,
+            ):
+                button.configure(state=state)
+
+    def save_search_dialog_configuration(self,write=False):
+        if self.search_dialog_created:
+            dialog=self.search_dialog
+            dialog.save_geometry()
+            for variable,key in (
+                (self.search_range_all,CFG_KEY_search_range_all),
+                (self.search_type_folders_var,CFG_KEY_SEARCH_TYPE_FOLDERS),
+                (self.search_type_files_var,CFG_KEY_SEARCH_TYPE_FILES),
+                (self.search_filename_search_kind_var,CFG_KEY_search_filename_search_kind),
+                (self.search_cd_search_kind_var,CFG_KEY_search_cd_search_kind),
+                (self.search_size_min_var,CFG_KEY_search_size_min),
+                (self.search_size_max_var,CFG_KEY_search_size_max),
+                (self.search_modtime_min_var,CFG_KEY_search_modtime_min),
+                (self.search_modtime_max_var,CFG_KEY_search_modtime_max),
+                (self.search_name_regexp_var,CFG_KEY_search_name_regexp),
+                (self.search_name_glob_var,CFG_KEY_search_name_glob),
+                (self.search_name_fuzz_var,CFG_KEY_search_name_fuzz),
+                (self.search_name_case_sens_var,CFG_KEY_search_name_case_sens),
+                (self.search_cd_regexp_var,CFG_KEY_search_cd_regexp),
+                (self.search_cd_glob_var,CFG_KEY_search_cd_glob),
+                (self.search_cd_fuzz_var,CFG_KEY_search_cd_fuzz),
+                (self.search_cd_case_sens_var,CFG_KEY_search_cd_case_sens),
+                (self.search_name_fuzzy_threshold,CFG_KEY_SEARCH_FILENAME_FUZZY_THRESHOLD),
+                (self.search_cd_fuzzy_threshold,CFG_KEY_SEARCH_CD_FUZZY_THRESHOLD),
+            ):
+                self.cfg.set(key,variable.get())
+
+        if self.search_results_dialog_created:
+            self.search_results_dialog.save_geometry()
+
+        if write:
+            write_error=self.cfg.write()
+            if write_error:
+                l_error(write_error)
     @restore_status_line
     @block
-    def find_clear(self):
+    def clear_search_results(self):
         self.status('Cleaning search results ...')
 
-        librer_core.find_results_clean()
+        librer_core.search_results_clean()
 
         self_tree_get_children = self.tree.get_children
         nodes_set = set(self_tree_get_children())
@@ -390,12 +523,15 @@ class GuiNavigationMixin:
 
             _ = {nodes_set_add(child) for child in self_tree_get_children(item)}
 
-        self.find_toolbar_tooltip(self.find_toolbar_tooltip_default)
+        self.search_toolbar_tooltip(self.search_toolbar_tooltip_default)
 
-        self.any_valid_find_results = False
-        self.find_result_navigation_current = None
-        self.find_result_navigation_order = None
-        self.external_find_params_change=True
+        self.any_valid_search_results = False
+        self.all_records_search_results_sum=0
+        self.all_records_search_results_can_show=True
+        self.search_results_info='0 ' + STR('items') + ' ' + STR('found')
+        self.search_result_navigation_current = None
+        self.search_result_navigation_order = None
+        self.external_search_params_change=True
 
         try:
             children=self.results_tree.get_children()
@@ -419,9 +555,9 @@ class GuiNavigationMixin:
             nodes_set_add = nodes_set.add
 
             #data_index = self.item_to_data_index[item]
-            #res_items = [ res_item for res_item,res_size,res_mtime in record.find_results ]
-            find_results_indexes = [find_result[3] for find_result in record.find_results]
-            #print(f'\n{record.find_results=}')
+            #res_items = [ res_item for res_item,res_size,res_mtime in record.search_results ]
+            search_results_indexes = [search_result[3] for search_result in record.search_results]
+            #print(f'\n{record.search_results=}')
             #print(f'{res_indexes=},{type(res_indexes[0])}')
 
             #res_items = [ item for item in nodes_set if self.item_to_data_index.get(item,'') in res_indexes ]
@@ -434,22 +570,24 @@ class GuiNavigationMixin:
                 #print('  test:',item,data_index,type(data_index))
 
                 #if tuple(self.get_item_record(item)[2]) in res_items:
-                if data_index and int(data_index) in find_results_indexes:
+                if data_index and int(data_index) in search_results_indexes:
                     tags=self_tree_item(item,'tags')
 
                     self_tree_item(item,tags=list(tags) + [self_FOUND])
 
                 _ = {nodes_set_add(child) for child in self_tree_get_children(item)}
-    def find_prev(self):
+    def select_previous_search_result(self):
+        if self.search_in_progress or self.block_processing_stack:
+            return
         if not self.block_processing_stack:
-            if not self.any_valid_find_results:
-                self.finder_wrapper_show()
+            if not self.any_valid_search_results:
+                self.show_search_dialog()
             else:
-                self.select_find_result(-1)
-    def get_find_results_in_tree_order(self):
+                self.select_search_result(-1)
+    def get_search_results_in_tree_order(self):
         sort_params = tuple(self.column_sort_last_params)
-        cached_order = getattr(self, 'find_result_navigation_order', None)
-        if cached_order is not None and self.find_result_navigation_sort == sort_params:
+        cached_order = getattr(self, 'search_result_navigation_order', None)
+        if cached_order is not None and self.search_result_navigation_sort == sort_params:
             return cached_order
 
         tree = self.tree
@@ -464,10 +602,11 @@ class GuiNavigationMixin:
                     visit_records(item)
 
         visit_records()
-        records_in_tree_order.extend(
-            record for record in librer_core.records_sorted
-            if record not in records_in_tree_order
-        )
+        records_in_tree_order_set=set(records_in_tree_order)
+        for record in librer_core.records_sorted:
+            if record not in records_in_tree_order_set:
+                records_in_tree_order_set.add(record)
+                records_in_tree_order.append(record)
 
         colname = self.REAL_SORT_COLUMN[sort_params[0]]
         reverse = sort_params[3]
@@ -475,23 +614,30 @@ class GuiNavigationMixin:
             colname = 'data'
 
         ordered_results = []
+        ordered_results_extend=ordered_results.extend
         for record in records_in_tree_order:
-            if not record.find_results:
+            search_results=record.search_results
+            if not search_results:
                 continue
-            record.find_items_postroces_and_sort(colname, reverse)
-            ordered_results.extend((record, result) for result in record.find_results)
+            sort_results=record.search_items_postroces_and_sort
+            sort_results(colname, reverse)
+            ordered_results_extend((record, result) for result in search_results)
 
-        self.find_result_navigation_sort = sort_params
-        self.find_result_navigation_order = tuple(ordered_results)
-        return self.find_result_navigation_order
-    def find_next(self):
+        self.search_result_navigation_sort = sort_params
+        self.search_result_navigation_order = tuple(ordered_results)
+        return self.search_result_navigation_order
+    def select_next_search_result(self):
+        if self.search_in_progress or self.block_processing_stack:
+            return
         if not self.block_processing_stack:
-            if not self.any_valid_find_results:
-                self.finder_wrapper_show()
+            if not self.any_valid_search_results:
+                self.show_search_dialog()
             else:
-                self.select_find_result(1)
-    def find_save_results(self):
-        if report_file_name := asksaveasfilename(parent = self.find_dialog.widget, initialfile = 'librer_search_report.txt',defaultextension=".txt",filetypes=[(STR("All Files"),"*.*"),(STR("Text Files"),"*.txt")]):
+                self.select_search_result(1)
+    def save_search_results(self):
+        if self.search_in_progress or self.block_processing_stack:
+            return
+        if report_file_name := asksaveasfilename(parent = self.search_dialog.widget, initialfile = 'librer_search_report.txt',defaultextension=".txt",filetypes=[(STR("All Files"),"*.*"),(STR("Text Files"),"*.txt")]):
             self.status('saving file "%s" ...' % str(report_file_name))
 
             sep_join = sep.join
@@ -500,50 +646,56 @@ class GuiNavigationMixin:
 
                 report_file_write('# ' + ('\n# ').join(self.search_info_lines) + '\n\n')
                 for record in librer_core.records:
-                    if record.find_results:
+                    if record.search_results:
                         report_file_write(f'record:{librer_core.get_record_name(record)}\n')
-                        #for path_tuple,res_size,res_mtime,index in record.find_results:
-                        for path_tuple,res_size,res_mtime,index in record.find_results:
+                        #for path_tuple,res_size,res_mtime,index in record.search_results:
+                        for path_tuple,res_size,res_mtime,index in record.search_results:
                             report_file_write(sep_join(path_tuple))
 
                         report_file_write('\n')
 
             self.status('file saved: "%s"' % str(report_file_name))
-    def find_show_results(self):
-        if not self.all_records_find_results_can_show:
-            self.results_on_find.show('Search results','Number of items exceeded 100 000.')
-        else:
-            self.find_close()
-            self.find_show_results_core()
+    def show_search_results(self):
+        if self.search_in_progress or self.block_processing_stack:
+            return
+        self._show_search_results()
     @restore_status_line
     @block
-    def find_show_results_core(self):
+    def _show_search_results(self):
         self.status(STR('Building search results...'),do_log=False)
         results_dialog = self.get_search_results_dialog()
         children=self.results_tree.get_children()
+        if children:
+            self.results_tree.delete(*children)
+        self.found_item_to_data={}
+        if not self.all_records_search_results_can_show:
+            results_dialog.info_label.configure(
+                text=STR('Number of items exceeded 100 000.')
+            )
+            results_dialog.show(wait=False)
+            return
 
-        if not children:
-            #self.results_tree.delete(*children)
+        if not self.results_tree.get_children():
             self_found_item_to_data = self.found_item_to_data={}
             inserted_results=0
 
             self_results_tree_insert=self.results_tree.insert
             sep_join = sep.join
             for record in librer_core.records:
-                if record.find_results:
+                if record.search_results:
                     record_name=librer_core.get_record_name(record)
                     record_node = self_results_tree_insert('','end',text=record_name,values=(record_name,0,'',0,''))
-                    #len(record.find_results),''
+                    #len(record.search_results),''
 
                     if self.cfg.get(CFG_KEY_expand_search_results):
                         self.results_tree.item(record_node,open=True)
 
-                    #for res_item,res_size,res_mtime in sorted(record.find_results,key = lambda x : x) :
+                    #for res_item,res_size,res_mtime in sorted(record.search_results,key = lambda x : x) :
                     #TODO
-                    #for res_item,res_size,res_mtime in sorted(record.find_results,key = lambda x : x) :
+                    #for res_item,res_size,res_mtime in sorted(record.search_results,key = lambda x : x) :
 
                     #
-                    for path_tuple,size,mtime,index in sorted(record.find_results) :
+                    for path_tuple,size,mtime,index in sorted(record.search_results) :
                         path_tuple_joined = sep_join(path_tuple)
                         item=self_results_tree_insert(record_node,'end',text=path_tuple_joined,values=(path_tuple_joined,size,bytes_to_str(size),mtime,strftime('%Y/%m/%d %H:%M:%S',localtime_catched(mtime)),index))
                         self_found_item_to_data[item]=(record,path_tuple,index)
@@ -559,185 +711,178 @@ class GuiNavigationMixin:
                 #self.results_tree.selection_set(first_item)
                 self.results_tree.focus(first_item)
 
-            results_dialog.info_label.configure(text=self.find_results_info)
+            info_text=self.search_results_info
+            if not inserted_results and not self.searching_aborted:
+                info_text=STR('No results matching search criteria.')
+            results_dialog.info_label.configure(text=info_text)
 
-        results_dialog.show()
-    def find_mod_keypress(self,event):
+        results_dialog.show(wait=False)
+    def search_parameter_keypress(self,event):
+        if self.search_in_progress:
+            return 'break'
         key=event.keysym
 
         if key=='Return':
-            self.find_items()
+            self.run_search()
         else:
-            self.find_mod()
-    def find_mod(self,field_name=None):
+            self.search_parameters_changed()
+    def search_parameters_changed(self,field_name=None,refresh=True):
+        if self.search_in_progress:
+            return
         try:
-            self.find_params_changed=self.external_find_params_change
+            self.search_params_changed=self.external_search_params_change
 
             sel_range = self.get_selected_records()
             sel_range_info = self.get_range_name()
             #'\n'.join([librer_core.get_record_name(rec) for rec in sel_range])
 
-            self.widget_tooltip(self.find_range_cb1,sel_range_info)
+            self.widget_tooltip(self.search_range_cb1,sel_range_info)
 
-            if self.cfg.get(CFG_KEY_type_folders) != self.type_folders_var.get():
-                self.find_params_changed=True
+            if self.cfg.get(CFG_KEY_SEARCH_TYPE_FOLDERS) != self.search_type_folders_var.get():
+                self.search_params_changed=True
                 type_folders_switched=True
             else:
                 type_folders_switched=False
 
-            if self.cfg.get(CFG_KEY_type_files) != self.type_files_var.get():
-                self.find_params_changed=True
+            if self.cfg.get(CFG_KEY_SEARCH_TYPE_FILES) != self.search_type_files_var.get():
+                self.search_params_changed=True
                 type_files_switched=True
             else:
                 type_files_switched=False
 
-            if not self.type_files_var.get() and not self.type_folders_var.get():
+            if not self.search_type_files_var.get() and not self.search_type_folders_var.get():
                 if field_name=='folders':
-                   self.type_files_var.set(True)
+                   self.search_type_files_var.set(True)
                 elif field_name=='files':
-                   self.type_folders_var.set(True)
+                   self.search_type_folders_var.set(True)
 
-            if self.type_files_var.get():
-                self.find_size_min_entry.configure(state='normal')
-                self.find_size_max_entry.configure(state='normal')
-                self.find_modtime_min_entry.configure(state='normal')
-                self.find_modtime_max_entry.configure(state='normal')
-                self.find_size_min_label.configure(state='normal')
-                self.find_size_max_label.configure(state='normal')
-                self.find_modtime_min_label.configure(state='normal')
-                self.find_modtime_max_label.configure(state='normal')
+            if self.search_type_files_var.get():
+                self.search_size_min_entry.configure(state='normal')
+                self.search_size_max_entry.configure(state='normal')
+                self.search_modtime_min_entry.configure(state='normal')
+                self.search_modtime_max_entry.configure(state='normal')
+                self.search_size_min_label.configure(state='normal')
+                self.search_size_max_label.configure(state='normal')
+                self.search_modtime_min_label.configure(state='normal')
+                self.search_modtime_max_label.configure(state='normal')
             else:
-                self.find_size_min_entry.configure(state='disabled')
-                self.find_size_max_entry.configure(state='disabled')
-                self.find_modtime_min_entry.configure(state='disabled')
-                self.find_modtime_max_entry.configure(state='disabled')
-                self.find_size_min_label.configure(state='disabled')
-                self.find_size_max_label.configure(state='disabled')
-                self.find_modtime_min_label.configure(state='disabled')
-                self.find_modtime_max_label.configure(state='disabled')
+                self.search_size_min_entry.configure(state='disabled')
+                self.search_size_max_entry.configure(state='disabled')
+                self.search_modtime_min_entry.configure(state='disabled')
+                self.search_modtime_max_entry.configure(state='disabled')
+                self.search_size_min_label.configure(state='disabled')
+                self.search_size_max_label.configure(state='disabled')
+                self.search_modtime_min_label.configure(state='disabled')
+                self.search_modtime_max_label.configure(state='disabled')
 
-            if not self.find_params_changed:
+            if not self.search_params_changed:
 
-                if self.cfg.get(CFG_KEY_find_cd_search_kind) != self.find_cd_search_kind_var.get():
-                    self.find_params_changed=True
+                if self.cfg.get(CFG_KEY_search_cd_search_kind) != self.search_cd_search_kind_var.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_find_filename_search_kind) != self.find_filename_search_kind_var.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_find_range_all) != self.find_range_all.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_filename_search_kind) != self.search_filename_search_kind_var.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_range_all) != self.search_range_all.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_find_size_min) != self.find_size_min_var.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_find_size_max) != self.find_size_max_var.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_size_min) != self.search_size_min_var.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_size_max) != self.search_size_max_var.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_find_modtime_min) != self.find_modtime_min_var.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_find_modtime_max) != self.find_modtime_max_var.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_modtime_min) != self.search_modtime_min_var.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_modtime_max) != self.search_modtime_max_var.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_find_name_regexp) != self.find_name_regexp_var.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_find_name_glob) != self.find_name_glob_var.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_find_name_fuzz) != self.find_name_fuzz_var.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_name_regexp) != self.search_name_regexp_var.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_name_glob) != self.search_name_glob_var.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_name_fuzz) != self.search_name_fuzz_var.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_find_name_case_sens) != self.find_name_case_sens_var.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_name_case_sens) != self.search_name_case_sens_var.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_find_cd_regexp) != self.find_cd_regexp_var.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_find_cd_glob) != self.find_cd_glob_var.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_find_cd_fuzz) != self.find_cd_fuzz_var.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_cd_regexp) != self.search_cd_regexp_var.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_cd_glob) != self.search_cd_glob_var.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_cd_fuzz) != self.search_cd_fuzz_var.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_find_cd_case_sens) != self.find_cd_case_sens_var.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_search_cd_case_sens) != self.search_cd_case_sens_var.get():
+                    self.search_params_changed=True
 
-                elif self.cfg.get(CFG_KEY_filename_fuzzy_threshold) != self.find_name_fuzzy_threshold.get():
-                    self.find_params_changed=True
-                elif self.cfg.get(CFG_KEY_cd_fuzzy_threshold) != self.find_cd_fuzzy_threshold.get():
-                    self.find_params_changed=True
+                elif self.cfg.get(CFG_KEY_SEARCH_FILENAME_FUZZY_THRESHOLD) != self.search_name_fuzzy_threshold.get():
+                    self.search_params_changed=True
+                elif self.cfg.get(CFG_KEY_SEARCH_CD_FUZZY_THRESHOLD) != self.search_cd_fuzzy_threshold.get():
+                    self.search_params_changed=True
 
-            if self.find_filename_search_kind_var.get() == 'regexp':
-                self.find_filename_regexp_entry.configure(state='normal')
+            if self.search_filename_search_kind_var.get() == 'regexp':
+                self.search_filename_regexp_entry.configure(state='normal')
             else:
-                self.find_filename_regexp_entry.configure(state='disabled')
+                self.search_filename_regexp_entry.configure(state='disabled')
 
-            if self.find_cd_search_kind_var.get() == 'regexp':
-                self.find_cd_regexp_entry.configure(state='normal')
+            if self.search_cd_search_kind_var.get() == 'regexp':
+                self.search_cd_regexp_entry.configure(state='normal')
             else:
-                self.find_cd_regexp_entry.configure(state='disabled')
+                self.search_cd_regexp_entry.configure(state='disabled')
 
-            if self.find_filename_search_kind_var.get() == 'fuzzy':
-                self.find_filename_fuzzy_threshold_lab.configure(state='normal')
-                self.find_filename_fuzzy_threshold_entry.configure(state='normal')
-                self.find_filename_fuzz_entry.configure(state='normal')
+            if self.search_filename_search_kind_var.get() == 'fuzzy':
+                self.search_filename_fuzzy_threshold_lab.configure(state='normal')
+                self.search_filename_fuzzy_threshold_entry.configure(state='normal')
+                self.search_filename_fuzz_entry.configure(state='normal')
             else:
-                self.find_filename_fuzzy_threshold_lab.configure(state='disabled')
-                self.find_filename_fuzzy_threshold_entry.configure(state='disabled')
-                self.find_filename_fuzz_entry.configure(state='disabled')
+                self.search_filename_fuzzy_threshold_lab.configure(state='disabled')
+                self.search_filename_fuzzy_threshold_entry.configure(state='disabled')
+                self.search_filename_fuzz_entry.configure(state='disabled')
 
-            if self.find_cd_search_kind_var.get() == 'fuzzy':
-                self.find_cd_fuzzy_threshold_lab.configure(state='normal')
-                self.find_cd_fuzzy_threshold_entry.configure(state='normal')
-                self.find_cd_fuzz_entry.configure(state='normal')
+            if self.search_cd_search_kind_var.get() == 'fuzzy':
+                self.search_cd_fuzzy_threshold_lab.configure(state='normal')
+                self.search_cd_fuzzy_threshold_entry.configure(state='normal')
+                self.search_cd_fuzz_entry.configure(state='normal')
             else:
-                self.find_cd_fuzzy_threshold_lab.configure(state='disabled')
-                self.find_cd_fuzzy_threshold_entry.configure(state='disabled')
-                self.find_cd_fuzz_entry.configure(state='disabled')
+                self.search_cd_fuzzy_threshold_lab.configure(state='disabled')
+                self.search_cd_fuzzy_threshold_entry.configure(state='disabled')
+                self.search_cd_fuzz_entry.configure(state='disabled')
 
-            if self.find_filename_search_kind_var.get() == 'glob':
-                self.find_filename_case_sens_cb.configure(state='normal')
-                self.find_filename_glob_entry.configure(state='normal')
+            if self.search_filename_search_kind_var.get() == 'glob':
+                self.search_filename_case_sens_cb.configure(state='normal')
+                self.search_filename_glob_entry.configure(state='normal')
             else:
-                self.find_filename_case_sens_cb.configure(state='disabled')
-                self.find_filename_glob_entry.configure(state='disabled')
+                self.search_filename_case_sens_cb.configure(state='disabled')
+                self.search_filename_glob_entry.configure(state='disabled')
 
-            if self.find_cd_search_kind_var.get() == 'glob':
+            if self.search_cd_search_kind_var.get() == 'glob':
                 self.cd_case_sens_cb.configure(state='normal')
-                self.find_cd_glob_entry.configure(state='normal')
+                self.search_cd_glob_entry.configure(state='normal')
             else:
                 self.cd_case_sens_cb.configure(state='disabled')
-                self.find_cd_glob_entry.configure(state='disabled')
+                self.search_cd_glob_entry.configure(state='disabled')
 
-            if self.find_params_changed:
-                self.find_result_record_index=0
-                self.find_result_index=0
-                self.find_result_navigation_current=None
-                self.find_result_navigation_order=None
+            if self.search_params_changed:
+                self.search_result_record_index=0
+                self.search_result_index=0
+                self.search_result_navigation_current=None
+                self.search_result_navigation_order=None
 
-                self.search_butt.configure(state='normal')
-                self.clear_res_butt.configure(state='disabled')
-                self.search_show_butt.configure(state='disabled')
-                self.search_save_butt.configure(state='disabled')
-            else:
-                if self.searching_aborted or not self.any_valid_find_results:
-                    self.search_butt.configure(state='normal')
-                else:
-                    self.search_butt.configure(state='disabled')
-
-                if self.any_valid_find_results:
-                    self.clear_res_butt.configure(state='normal')
-                    self.search_show_butt.configure(state='normal')
-                    self.search_save_butt.configure(state='normal')
-
-            self.find_dialog.widget.update()
+            if refresh:
+                self.search_dialog.widget.update()
 
         except Exception as e:
-            self.find_result_record_index=0
-            self.find_result_index=0
-            self.find_result_navigation_current=None
-            self.find_result_navigation_order=None
-            self.find_params_changed=True
-            self.external_find_params_change=True
+            self.search_result_record_index=0
+            self.search_result_index=0
+            self.search_result_navigation_current=None
+            self.search_result_navigation_order=None
+            self.search_params_changed=True
+            self.external_search_params_change=True
             l_error(e)
 
         return True #for entry validation
-    def invalidate_find_results(self):
-        self.any_valid_find_results=False
+    def invalidate_search_results(self):
+        self.any_valid_search_results=False
     def get_range_name(self):
         if self.current_group:
             return STR('group:') + str(self.current_group)
@@ -755,46 +900,84 @@ class GuiNavigationMixin:
 
         return ()
     @restore_status_line
-    def find_items(self):
-        if self.find_params_changed:
-            self.find_clear()
+    def run_search(self):
+        if self.search_in_progress:
+            return
+
+        self.search_params_changed=True
+        self.search_in_progress=True
+        self.search_completed=False
+        main_tree_was_disabled=self.tree.instate(('disabled',))
+        self.processing_off('run_search')
+        try:
+            if not main_tree_was_disabled:
+                self.tree.state(('disabled',))
+            self._set_search_ui_busy(True)
+            result=self._execute_search()
+            self.search_completed=True
+        finally:
+            self.search_in_progress=False
+            try:
+                self._set_search_ui_busy(False)
+            finally:
+                try:
+                    self.search_parameters_changed(refresh=False)
+                finally:
+                    try:
+                        if not main_tree_was_disabled:
+                            self.tree.state(('!disabled',))
+                    finally:
+                        self.processing_on()
+
+        if self.search_dialog_created:
+            self.search_dialog.widget.update_idletasks()
+        if self.search_completed:
+            self._show_search_results()
+            if self.any_valid_search_results and self.cfg.get(CFG_KEY_SELECT_SEARCH_RESULT):
+                self.select_search_result(1)
+            self.search_results_dialog.activate()
+        return result
+
+    def _execute_search(self):
+        if self.search_params_changed:
+            self.clear_search_results()
 
             self.searching_aborted = False
 
             self.action_abort = False
-            find_range_all = self.find_range_all.get()
+            search_range_all = self.search_range_all.get()
 
-            find_size_min = self.find_size_min_var.get()
-            find_size_max = self.find_size_max_var.get()
+            search_size_min = self.search_size_min_var.get()
+            search_size_max = self.search_size_max_var.get()
 
-            find_modtime_min = self.find_modtime_min_var.get()
-            find_modtime_max = self.find_modtime_max_var.get()
+            search_modtime_min = self.search_modtime_min_var.get()
+            search_modtime_max = self.search_modtime_max_var.get()
 
-            find_name_regexp = self.find_name_regexp_var.get()
-            find_name_glob = self.find_name_glob_var.get()
-            find_name_fuzz = self.find_name_fuzz_var.get()
-            find_name_case_sens = self.find_name_case_sens_var.get()
+            search_name_regexp = self.search_name_regexp_var.get()
+            search_name_glob = self.search_name_glob_var.get()
+            search_name_fuzz = self.search_name_fuzz_var.get()
+            search_name_case_sens = self.search_name_case_sens_var.get()
 
-            find_cd_search_kind = self.find_cd_search_kind_var.get()
-            type_files_var = self.type_files_var.get()
-            type_folders_var = self.type_folders_var.get()
+            search_cd_search_kind = self.search_cd_search_kind_var.get()
+            search_type_files_var = self.search_type_files_var.get()
+            search_type_folders_var = self.search_type_folders_var.get()
 
-            find_cd_regexp = self.find_cd_regexp_var.get()
-            find_cd_glob = self.find_cd_glob_var.get()
-            find_cd_fuzz = self.find_cd_fuzz_var.get()
-            find_cd_case_sens = self.find_cd_case_sens_var.get()
+            search_cd_regexp = self.search_cd_regexp_var.get()
+            search_cd_glob = self.search_cd_glob_var.get()
+            search_cd_fuzz = self.search_cd_fuzz_var.get()
+            search_cd_case_sens = self.search_cd_case_sens_var.get()
 
-            find_filename_search_kind = self.find_filename_search_kind_var.get()
+            search_filename_search_kind = self.search_filename_search_kind_var.get()
 
-            find_name = find_name_regexp if find_filename_search_kind=='regexp' else find_name_glob if find_filename_search_kind=='glob' else find_name_fuzz if find_filename_search_kind=='fuzzy' else ''
-            find_cd = find_cd_regexp if find_cd_search_kind=='regexp' else find_cd_glob if find_cd_search_kind=='glob' else find_cd_fuzz if find_cd_search_kind=='fuzzy' else ''
+            search_name = search_name_regexp if search_filename_search_kind=='regexp' else search_name_glob if search_filename_search_kind=='glob' else search_name_fuzz if search_filename_search_kind=='fuzzy' else ''
+            search_cd = search_cd_regexp if search_cd_search_kind=='regexp' else search_cd_glob if search_cd_search_kind=='glob' else search_cd_fuzz if search_cd_search_kind=='fuzzy' else ''
 
-            filename_fuzzy_threshold = self.find_name_fuzzy_threshold.get()
-            cd_fuzzy_threshold = self.find_cd_fuzzy_threshold.get()
+            filename_fuzzy_threshold = self.search_name_fuzzy_threshold.get()
+            cd_fuzzy_threshold = self.search_cd_fuzzy_threshold.get()
 
             self.search_info_lines=[]
             search_info_lines_append = self.search_info_lines.append
-            if find_range_all:
+            if search_range_all:
                 search_info_lines_append(STR('Search in all records'))
                 sel_range = librer_core.records
             else:
@@ -807,159 +990,159 @@ class GuiNavigationMixin:
             files_search_quant = sum([record.header.quant_files+record.header.quant_folders for record in sel_range])
 
             if files_search_quant==0:
-                self.info_dialog_on_find.show(STR('Search aborted.'),STR('No files in records.'))
+                self.info_dialog_on_search.show(STR('Search aborted.'),STR('No files in records.'))
                 return 1
 
-            if find_filename_search_kind == 'regexp':
-                if find_name_regexp:
-                    if res := test_regexp(find_name_regexp):
-                        self.info_dialog_on_find.show(STR('regular expression error'),res)
+            if search_filename_search_kind == 'regexp':
+                if search_name_regexp:
+                    if res := test_regexp(search_name_regexp):
+                        self.info_dialog_on_search.show(STR('regular expression error'),res)
                         return
-                    search_info_lines_append(STR('Regular expression on path element') + f':"{find_name_regexp}"')
+                    search_info_lines_append(STR('Regular expression on path element') + f':"{search_name_regexp}"')
                 else:
-                    self.info_dialog_on_find.show(STR('regular expression empty'),'(' + STR('for path element') + ')')
+                    self.info_dialog_on_search.show(STR('regular expression empty'),'(' + STR('for path element') + ')')
                     return
-            elif find_filename_search_kind == 'glob':
-                if find_name_glob:
-                    info_str = STR('Glob expression on path element') + ':"' + str(find_name_glob) + '"'
-                    if find_name_case_sens:
+            elif search_filename_search_kind == 'glob':
+                if search_name_glob:
+                    info_str = STR('Glob expression on path element') + ':"' + str(search_name_glob) + '"'
+                    if search_name_case_sens:
                         search_info_lines_append(info_str + ' ' + '(' + STR('Case sensitive') + ')' )
                     else:
                         search_info_lines_append(info_str)
                 else:
-                    self.info_dialog_on_find.show(STR('glob expression empty'),'(' + STR('for path element') + ')')
+                    self.info_dialog_on_search.show(STR('glob expression empty'),'(' + STR('for path element') + ')')
                     return
-            elif find_filename_search_kind == 'fuzzy':
-                if find_name_fuzz:
+            elif search_filename_search_kind == 'fuzzy':
+                if search_name_fuzz:
                     try:
                         float(filename_fuzzy_threshold)
                     except ValueError:
-                        self.info_dialog_on_find.show(STR('fuzzy threshold error'),STR("wrong threshold value") + ":" + str(filename_fuzzy_threshold) )
+                        self.info_dialog_on_search.show(STR('fuzzy threshold error'),STR("wrong threshold value") + ":" + str(filename_fuzzy_threshold) )
                         return
-                    search_info_lines_append(STR('Fuzzy match on path element') + f':"{find_name_fuzz}" (...>{filename_fuzzy_threshold})')
+                    search_info_lines_append(STR('Fuzzy match on path element') + f':"{search_name_fuzz}" (...>{filename_fuzzy_threshold})')
                 else:
-                    self.info_dialog_on_find.show(STR('fuzzy expression error'),STR('empty expression'))
+                    self.info_dialog_on_search.show(STR('fuzzy expression error'),STR('empty expression'))
                     return
 
-            if find_cd_search_kind == 'without':
+            if search_cd_search_kind == 'without':
                 search_info_lines_append(STR('Files without Custom Data'))
-            elif find_cd_search_kind == 'any':
+            elif search_cd_search_kind == 'any':
                 search_info_lines_append(STR('Files with any correct Custom Data'))
-            elif find_cd_search_kind == 'error':
+            elif search_cd_search_kind == 'error':
                 search_info_lines_append(STR('Files with error on CD extraction'))
-            elif find_cd_search_kind == 'empty':
+            elif search_cd_search_kind == 'empty':
                 search_info_lines_append(STR('Files with empty CD value'))
-            elif find_cd_search_kind == 'aborted':
+            elif search_cd_search_kind == 'aborted':
                 search_info_lines_append(STR('Files with aborted CD extraction'))
-            elif find_cd_search_kind == 'regexp':
-                if find_cd_regexp:
-                    if res := test_regexp(find_cd_regexp):
-                        self.info_dialog_on_find.show(STR('regular expression error'),res)
+            elif search_cd_search_kind == 'regexp':
+                if search_cd_regexp:
+                    if res := test_regexp(search_cd_regexp):
+                        self.info_dialog_on_search.show(STR('regular expression error'),res)
                         return
-                    search_info_lines_append(STR('Regular expression on Custom Data') + f' :"{find_cd_regexp}"')
+                    search_info_lines_append(STR('Regular expression on Custom Data') + f' :"{search_cd_regexp}"')
                 else:
-                    self.info_dialog_on_find.show(STR('regular expression empty'),STR('(for Custom Data)'))
+                    self.info_dialog_on_search.show(STR('regular expression empty'),STR('(for Custom Data)'))
                     return
-            elif find_cd_search_kind == 'glob':
-                if find_cd_glob:
-                    info_str = STR('Glob expression on Custom Data') + f' :"{find_cd_glob}"'
-                    if find_cd_case_sens:
+            elif search_cd_search_kind == 'glob':
+                if search_cd_glob:
+                    info_str = STR('Glob expression on Custom Data') + f' :"{search_cd_glob}"'
+                    if search_cd_case_sens:
                         search_info_lines_append(info_str + ' ' + '(' + STR('Case sensitive') + ')')
                     else:
                         search_info_lines_append(info_str)
                 else:
-                    self.info_dialog_on_find.show(STR('glob expression empty'),STR('(for Custom Data)'))
+                    self.info_dialog_on_search.show(STR('glob expression empty'),STR('(for Custom Data)'))
                     return
-            elif find_cd_search_kind == 'fuzzy':
-                if find_cd_fuzz:
+            elif search_cd_search_kind == 'fuzzy':
+                if search_cd_fuzz:
                     try:
                         float(cd_fuzzy_threshold)
                     except ValueError:
-                        self.info_dialog_on_find.show(STR('fuzzy threshold error'),f"wrong threshold value:{cd_fuzzy_threshold}")
+                        self.info_dialog_on_search.show(STR('fuzzy threshold error'),f"wrong threshold value:{cd_fuzzy_threshold}")
                         return
-                    search_info_lines_append(STR('Fuzzy match on Custom Data') + f':"{find_cd_fuzz}" (...>{cd_fuzzy_threshold})')
+                    search_info_lines_append(STR('Fuzzy match on Custom Data') + f':"{search_cd_fuzz}" (...>{cd_fuzzy_threshold})')
 
                 else:
-                    self.info_dialog_on_find.show(STR('fuzzy expression error'),STR('empty expression'))
+                    self.info_dialog_on_search.show(STR('fuzzy expression error'),STR('empty expression'))
                     return
 
-            if find_size_min:
-                min_num = str_to_bytes(find_size_min)
+            if search_size_min:
+                min_num = str_to_bytes(search_size_min)
                 if min_num == -1:
-                    self.info_dialog_on_find.show(STR('min size value error'),f'fix "{find_size_min}"')
+                    self.info_dialog_on_search.show(STR('min size value error'),f'fix "{search_size_min}"')
                     return
-                search_info_lines_append(STR('Min size') + f':{find_size_min}')
+                search_info_lines_append(STR('Min size') + f':{search_size_min}')
             else:
                 min_num = ''
 
-            if find_size_max:
-                max_num = str_to_bytes(find_size_max)
+            if search_size_max:
+                max_num = str_to_bytes(search_size_max)
                 if max_num == -1:
-                    self.info_dialog_on_find.show(STR('max size value error'),f'fix "{find_size_max}"')
+                    self.info_dialog_on_search.show(STR('max size value error'),f'fix "{search_size_max}"')
                     return
-                search_info_lines_append(STR('Max size') + f':{find_size_max}')
+                search_info_lines_append(STR('Max size') + f':{search_size_max}')
             else:
                 max_num = ''
 
-            if find_size_min and find_size_max:
+            if search_size_min and search_size_max:
                 if max_num<min_num:
-                    self.info_dialog_on_find.show('error','max size < min size')
+                    self.info_dialog_on_search.show('error','max size < min size')
                     return
 
             t_min=None
-            if find_modtime_min:
+            if search_modtime_min:
                 try:
-                    t_min = int(mktime(parse_datetime(find_modtime_min).timetuple()))
+                    t_min = int(mktime(parse_datetime(search_modtime_min).timetuple()))
                 except Exception as te:
-                    self.info_dialog_on_find.show('file modification time min error ',f'{find_modtime_min}\n{te}')
+                    self.info_dialog_on_search.show('file modification time min error ',f'{search_modtime_min}\n{te}')
                     return
-                search_info_lines_append(STR('Min modtime') + f':{find_modtime_min}')
+                search_info_lines_append(STR('Min modtime') + f':{search_modtime_min}')
             t_max=None
-            if find_modtime_max:
+            if search_modtime_max:
                 try:
-                    t_max = int(mktime(parse_datetime(find_modtime_max).timetuple()))
+                    t_max = int(mktime(parse_datetime(search_modtime_max).timetuple()))
                 except Exception as te:
-                    self.info_dialog_on_find.show('file modification time max error ',f'{find_modtime_max}\n{te}')
+                    self.info_dialog_on_search.show('file modification time max error ',f'{search_modtime_max}\n{te}')
                     return
-                search_info_lines_append(STR('Max modtime') + f':{find_modtime_max}')
+                search_info_lines_append(STR('Max modtime') + f':{search_modtime_max}')
 
-            self.cfg.set(CFG_KEY_find_range_all,find_range_all)
-            self.cfg.set(CFG_KEY_find_cd_search_kind,find_cd_search_kind)
+            self.cfg.set(CFG_KEY_search_range_all,search_range_all)
+            self.cfg.set(CFG_KEY_search_cd_search_kind,search_cd_search_kind)
 
-            self.cfg.set(CFG_KEY_type_folders,type_folders_var)
-            self.cfg.set(CFG_KEY_type_files,type_files_var)
+            self.cfg.set(CFG_KEY_SEARCH_TYPE_FOLDERS,search_type_folders_var)
+            self.cfg.set(CFG_KEY_SEARCH_TYPE_FILES,search_type_files_var)
 
-            self.cfg.set(CFG_KEY_find_filename_search_kind,find_filename_search_kind)
+            self.cfg.set(CFG_KEY_search_filename_search_kind,search_filename_search_kind)
 
-            self.cfg.set(CFG_KEY_find_size_min,find_size_min)
-            self.cfg.set(CFG_KEY_find_size_max,find_size_max)
+            self.cfg.set(CFG_KEY_search_size_min,search_size_min)
+            self.cfg.set(CFG_KEY_search_size_max,search_size_max)
 
-            self.cfg.set(CFG_KEY_find_modtime_min,find_modtime_min)
-            self.cfg.set(CFG_KEY_find_modtime_max,find_modtime_max)
+            self.cfg.set(CFG_KEY_search_modtime_min,search_modtime_min)
+            self.cfg.set(CFG_KEY_search_modtime_max,search_modtime_max)
 
-            self.cfg.set(CFG_KEY_find_name_regexp,find_name_regexp)
-            self.cfg.set(CFG_KEY_find_name_glob,find_name_glob)
-            self.cfg.set(CFG_KEY_find_name_fuzz,find_name_fuzz)
-            self.cfg.set(CFG_KEY_find_name_case_sens,find_name_case_sens)
+            self.cfg.set(CFG_KEY_search_name_regexp,search_name_regexp)
+            self.cfg.set(CFG_KEY_search_name_glob,search_name_glob)
+            self.cfg.set(CFG_KEY_search_name_fuzz,search_name_fuzz)
+            self.cfg.set(CFG_KEY_search_name_case_sens,search_name_case_sens)
 
-            self.cfg.set(CFG_KEY_find_cd_regexp,find_cd_regexp)
-            self.cfg.set(CFG_KEY_find_cd_glob,find_cd_glob)
-            self.cfg.set(CFG_KEY_find_cd_fuzz,find_cd_fuzz)
-            self.cfg.set(CFG_KEY_find_cd_case_sens,find_cd_case_sens)
+            self.cfg.set(CFG_KEY_search_cd_regexp,search_cd_regexp)
+            self.cfg.set(CFG_KEY_search_cd_glob,search_cd_glob)
+            self.cfg.set(CFG_KEY_search_cd_fuzz,search_cd_fuzz)
+            self.cfg.set(CFG_KEY_search_cd_case_sens,search_cd_case_sens)
 
-            self.cfg.set(CFG_KEY_filename_fuzzy_threshold,filename_fuzzy_threshold)
-            self.cfg.set(CFG_KEY_cd_fuzzy_threshold,cd_fuzzy_threshold)
+            self.cfg.set(CFG_KEY_SEARCH_FILENAME_FUZZY_THRESHOLD,filename_fuzzy_threshold)
+            self.cfg.set(CFG_KEY_SEARCH_CD_FUZZY_THRESHOLD,cd_fuzzy_threshold)
 
-            self_progress_dialog_on_find = self.get_progress_dialog_on_find()
+            self_progress_dialog_on_search = self.get_progress_dialog_on_search()
 
             max_subprocesses=self.cfg.get(CFG_KEY_MAX_SUBPROCESSES)
 
-            search_thread=Thread(target=lambda : librer_core.find_items_in_records(self.temp_dir,sel_range,
+            search_thread=Thread(target=lambda : librer_core.search_items_in_records(self.temp_dir,sel_range,
                 min_num,max_num,
                 t_min,t_max,
-                find_filename_search_kind,find_name,find_name_case_sens,
-                find_cd_search_kind,find_cd,find_cd_case_sens,
-                filename_fuzzy_threshold,cd_fuzzy_threshold,type_folders_var,type_files_var,max_subprocesses),daemon=True)
+                search_filename_search_kind,search_name,search_name_case_sens,
+                search_cd_search_kind,search_cd,search_cd_case_sens,
+                filename_fuzzy_threshold,cd_fuzzy_threshold,search_type_folders_var,search_type_files_var,max_subprocesses),daemon=True)
             self.status(STR('Searching...'),do_log=False)
             search_thread.start()
 
@@ -970,24 +1153,24 @@ class GuiNavigationMixin:
 
             #############################
 
-            self_progress_dialog_on_find.lab_l1.configure(text='Records:')
-            self_progress_dialog_on_find.lab_l2.configure(text='Files:' )
-            self_progress_dialog_on_find.lab_r1.configure(text='--')
-            self_progress_dialog_on_find.lab_r2.configure(text='--' )
-            self_progress_dialog_on_find.show(STR('Search progress'))
+            self_progress_dialog_on_search.lab_l1.configure(text='Records:')
+            self_progress_dialog_on_search.lab_l2.configure(text='Files:' )
+            self_progress_dialog_on_search.lab_r1.configure(text='--')
+            self_progress_dialog_on_search.lab_r2.configure(text='--' )
+            self_progress_dialog_on_search.show(STR('Search progress'))
 
             records_len = len(librer_core.records)
             if records_len==0:
-                self.info_dialog_on_find.show(STR('Search aborted.'),STR('No records.'))
+                self.info_dialog_on_search.show(STR('Search aborted.'),STR('No records.'))
                 return
 
-            self_progress_dialog_on_find_progr1var_set = self.progress_dialog_on_find.progr1var.set
-            self_progress_dialog_on_find_progr2var_set = self.progress_dialog_on_find.progr2var.set
+            self_progress_dialog_on_search_progr1var_set = self.progress_dialog_on_search.progr1var.set
+            self_progress_dialog_on_search_progr2var_set = self.progress_dialog_on_search.progr2var.set
 
-            self_progress_dialog_on_find_update_lab_text = self.progress_dialog_on_find.update_lab_text
+            self_progress_dialog_on_search_update_lab_text = self.progress_dialog_on_search.update_lab_text
 
-            self_progress_dialog_on_find_lab_r1_config = self.progress_dialog_on_find.lab_r1.config
-            self_progress_dialog_on_find_lab_r2_config = self.progress_dialog_on_find.lab_r2.config
+            self_progress_dialog_on_search_lab_r1_config = self.progress_dialog_on_search.lab_r1.config
+            self_progress_dialog_on_search_lab_r2_config = self.progress_dialog_on_search.lab_r2.config
 
             update_once=True
             self_ico_empty = self.ico_empty
@@ -997,7 +1180,7 @@ class GuiNavigationMixin:
             wait_var_get = wait_var.get
             self_main_after = self.main.after
             self_main_wait_variable = self.main.wait_variable
-            self_progress_dialog_on_find_update_lab_image = self_progress_dialog_on_find.update_lab_image
+            self_progress_dialog_on_search_update_lab_image = self_progress_dialog_on_search.update_lab_image
             self_get_hg_ico = self.get_hg_ico
 
             #librer_core_files_search_quant = librer_core.files_search_quant
@@ -1011,8 +1194,8 @@ class GuiNavigationMixin:
                 now=time()
                 ######################################################################################
 
-                change0 = self_progress_dialog_on_find_update_lab_text(0,librer_core.info_line)
-                change3 = self_progress_dialog_on_find_update_lab_text(3,STR('Found Files') + f': {fnumber(librer_core.find_res_quant)}' )
+                change0 = self_progress_dialog_on_search_update_lab_text(0,librer_core.info_line)
+                change3 = self_progress_dialog_on_search_update_lab_text(3,STR('Found Files') + f': {fnumber(librer_core.search_res_quant)}' )
 
                 curr_files = librer_core.total_search_progress
                 status_percent=int(curr_files*100.0/files_search_quant) if files_search_quant else 0
@@ -1020,11 +1203,11 @@ class GuiNavigationMixin:
                     last_status_percent=status_percent
                     self.status(f'{STR("Searching...")} {status_percent}% ({fnumber(curr_files)}/{fnumber_files_search_quant})',do_log=False)
 
-                self_progress_dialog_on_find_progr1var_set(librer_core.records_perc_info)
-                self_progress_dialog_on_find_progr2var_set(curr_files * 100.0 / files_search_quant)
+                self_progress_dialog_on_search_progr1var_set(librer_core.records_perc_info)
+                self_progress_dialog_on_search_progr2var_set(curr_files * 100.0 / files_search_quant)
 
-                self_progress_dialog_on_find_lab_r1_config(text=f'{fnumber(librer_core.search_record_nr)} / {fnumber_sel_range_len}')
-                self_progress_dialog_on_find_lab_r2_config(text=f'{fnumber(curr_files)} / {fnumber_files_search_quant}')
+                self_progress_dialog_on_search_lab_r1_config(text=f'{fnumber(librer_core.search_record_nr)} / {fnumber_sel_range_len}')
+                self_progress_dialog_on_search_lab_r2_config(text=f'{fnumber(curr_files)} / {fnumber_files_search_quant}')
 
                 if self.action_abort:
                     librer_core.abort()
@@ -1036,10 +1219,10 @@ class GuiNavigationMixin:
 
                     if update_once:
                         update_once=False
-                        self_progress_dialog_on_find_update_lab_image(2,self_ico_empty)
+                        self_progress_dialog_on_search_update_lab_image(2,self_ico_empty)
                 else :
                     if now>time_without_busy_sign+1.0:
-                        self_progress_dialog_on_find_update_lab_image(2,self_get_hg_ico())
+                        self_progress_dialog_on_search_update_lab_image(2,self_get_hg_ico())
                         update_once=True
 
                 self_main_after(25,lambda : wait_var_set(not wait_var_get()))
@@ -1047,7 +1230,7 @@ class GuiNavigationMixin:
                 ######################################################################################
 
             search_thread.join()
-            self_progress_dialog_on_find.hide(True)
+            self_progress_dialog_on_search.hide(True)
 
             #gc_collect()
             #gc_enable()
@@ -1058,22 +1241,25 @@ class GuiNavigationMixin:
             #print('colname_real:',colname_real)
 
             if self.action_abort:
-                self.all_records_find_results_sum=0
-                self.any_valid_find_results=0
-                self.all_records_find_results_can_show=False
-                self.find_results_info='Aborted'
+                self.all_records_search_results_sum=sum(
+                    len(record.search_results) for record in librer_core.records
+                )
+                self.any_valid_search_results=bool(self.all_records_search_results_sum)
+                self.all_records_search_results_can_show=(
+                    self.all_records_search_results_sum<100000
+                )
+                self.search_results_info='Aborted'
 
-                self.results_on_find.show(STR('Aborted'),STR('Searching aborted.'))
                 self.searching_aborted = True
             else:
-                self.all_records_find_results_sum = sum([len(record.find_results) for record in librer_core.records])
-                self.any_valid_find_results=bool(self.all_records_find_results_sum>0)
-                self.all_records_find_results_can_show = bool(self.all_records_find_results_sum<100000)
-                find_results_quant_sum_format = fnumber(self.all_records_find_results_sum)
+                self.all_records_search_results_sum = sum([len(record.search_results) for record in librer_core.records])
+                self.any_valid_search_results=bool(self.all_records_search_results_sum>0)
+                self.all_records_search_results_can_show = bool(self.all_records_search_results_sum<100000)
+                search_results_quant_sum_format = fnumber(self.all_records_search_results_sum)
 
                 for record in librer_core.records:
                     if record.decompressed_filestructure:
-                        record.find_items_postroces_and_sort(colname_real,reverse)
+                        record.search_items_postroces_and_sort(colname_real,reverse)
 
                 self.searching_aborted = False
                 #abort_info = '\n' + STR('Searching aborted. Results may be incomplete.') if self.action_abort else ''
@@ -1081,40 +1267,15 @@ class GuiNavigationMixin:
 
                 self.set_found()
 
-                self.find_mod()
-
                 search_info = '\n'.join(self.search_info_lines)
 
-                select_found=self.cfg.get(CFG_KEY_select_found)
-                if select_found:
-                    if self.any_valid_find_results:
-                        self.select_find_result(1)
-
-                #self.find_results_info = f"{search_info}\n" + STR("found") + ": " + str(find_results_quant_sum_format) + ' ' + STR('items') + '.\n' + abort_info
-                self.find_results_info = str(find_results_quant_sum_format) + ' ' + STR('items') + ' ' + STR('found')
+                #self.search_results_info = f"{search_info}\n" + STR("found") + ": " + str(search_results_quant_sum_format) + ' ' + STR('items') + '.\n' + abort_info
+                self.search_results_info = str(search_results_quant_sum_format) + ' ' + STR('items') + ' ' + STR('found')
                 # + abort_info
-                #STR("Navigate search results by\n\'Find next (F3)\' & 'Find prev (Shift+F3)'\nactions.")
+                self.search_toolbar_tooltip(f"available search results: {search_results_quant_sum_format}")
 
-                #self.results_on_find.show(STR('Search results'),f"{search_info}\n\n" + STR("found") + ": " + str(find_results_quant_sum_format) + ' ' + STR('items') + '.\n\n' + STR("Navigate search results by\n\'Find next (F3)\' & 'Find prev (Shift+F3)'\nactions.") + abort_info)
-                self.find_toolbar_tooltip(f"available search results: {find_results_quant_sum_format}")
-
-                if not self.searching_aborted and self.all_records_find_results_sum==0:
-                    self.results_on_find.show('Search results','No results matching search criteria.')
-
-                if not self.searching_aborted and self.any_valid_find_results:
-                    self.search_show_butt.configure(state='normal')
-                    self.search_save_butt.configure(state='normal')
-
-                    self.search_butt.configure(state='disabled')
-
-                    self.external_find_params_change=False
-
-                    if self.cfg.get(CFG_KEY_after_action)==1:
-                        self.find_show_results()
-                    else:
-                        self.find_close()
-        else:
-            self.info_dialog_on_find.show(STR('Search aborted.'),'Same params')
+                if not self.searching_aborted and self.any_valid_search_results:
+                    self.external_search_params_change=False
     def get_child_of_name(self,record,item,child_name):
         self_tree = self.tree
 
@@ -1137,17 +1298,19 @@ class GuiNavigationMixin:
         return None
     @restore_status_line
     @block
-    def select_find_result(self,mod,record_par=None,subpath_list_par=None):
+    def select_search_result(self,mod,record_par=None,subpath_list_par=None):
+        if self.search_in_progress:
+            return
         self.status(STR('Selecting search result...'),do_log=False)
         status_to_set=None
         self_tree = self.tree
-        if self.any_valid_find_results:
-            ordered_results = self.get_find_results_in_tree_order()
+        if self.any_valid_search_results:
+            ordered_results = self.get_search_results_in_tree_order()
             if not ordered_results:
-                self.find_result_navigation_current = None
+                self.search_result_navigation_current = None
                 return
 
-            current = self.find_result_navigation_current
+            current = self.search_result_navigation_current
             current_index = next(
                 (
                     position
@@ -1183,14 +1346,14 @@ class GuiNavigationMixin:
                         self.open_item(current_item)
 
                 if current_item:
-                    record_find_results = record.find_results
-                    self.find_result_index = record_find_results.index(result)
-                    self.find_result_record_index = librer_core.records_sorted.index(record)
-                    self.find_result_navigation_current = (record, str(index))
+                    record_search_results = record.search_results
+                    self.search_result_index = record_search_results.index(result)
+                    self.search_result_record_index = librer_core.records_sorted.index(record)
+                    self.search_result_navigation_current = (record, str(index))
                     status_to_set=(
-                        f'record find result: {fnumber(self.find_result_index + 1)} / '
-                        f'{fnumber(len(record_find_results))} / '
-                        f'{fnumber(self.all_records_find_results_sum)}'
+                        f'record search result: {fnumber(self.search_result_index + 1)} / '
+                        f'{fnumber(len(record_search_results))} / '
+                        f'{fnumber(self.all_records_search_results_sum)}'
                     )
                     self_tree.see(current_item)
                     self.visible_items_uptodate = False
@@ -1446,8 +1609,8 @@ class GuiNavigationMixin:
                     self.current_subpath_list = subpath_list
                     if record != self.current_record:
                         self.current_record = record
-                        if not self.cfg.get(CFG_KEY_find_range_all):
-                            self.external_find_params_change = True
+                        if not self.cfg.get(CFG_KEY_search_range_all):
+                            self.external_search_params_change = True
 
                     image=self_tree.item(record_item,'image')
 
@@ -1478,6 +1641,8 @@ class GuiNavigationMixin:
             self.rows_offset_plus = 0
             self.rows_offset_minus = 0
     def tree_on_select(self,can_move=True):
+        if self.search_in_progress:
+            return
         item = self.tree.focus()
 
         if item:
@@ -1658,6 +1823,8 @@ class GuiNavigationMixin:
 
         self.wrapped_see(item)
     def tree_on_mouse_button_press_search_results(self,event):
+        if self.search_in_progress or self.block_processing_stack:
+            return 'break'
         tree=event.widget
         region = tree.identify("region", event.x, event.y)
 
@@ -1701,9 +1868,9 @@ class GuiNavigationMixin:
                     self.select_and_focus(item)
                     #tree.focus(item)
                     #self.tree_on_select(False)
-                    self.set_find_result_record_index()
+                    self.set_search_result_record_index()
 
-                    self.set_find_result_indexes(self.current_subpath_list)
+                    self.set_search_result_indexes(self.current_subpath_list)
         else:
             return "break"
     def menubar_unpost(self):
@@ -1776,11 +1943,11 @@ class GuiNavigationMixin:
             any_records = bool(librer_core.records)
             any_records_state = 'normal' if any_records else 'disabled'
 
-            pop_add_command(label = STR('Find ...'),accelerator="Ctrl+F" ,command = self.finder_wrapper_show,state = any_records_state, image = self.ico_find,compound='left')
-            pop_add_command(label = STR('Find next'),command = self.find_next,accelerator="F3",state = any_records_state, image = self.ico_empty,compound='left')
-            pop_add_command(label = STR('Find prev'),command = self.find_prev,accelerator="Shift+F3",state = any_records_state, image = self.ico_empty,compound='left')
+            pop_add_command(label = STR('Search ...'),accelerator="Ctrl+F" ,command = self.show_search_dialog,state = any_records_state, image = self.ico_search,compound='left')
+            pop_add_command(label = STR('Next search result'),command = self.select_next_search_result,accelerator="F3",state = any_records_state, image = self.ico_empty,compound='left')
+            pop_add_command(label = STR('Previous search result'),command = self.select_previous_search_result,accelerator="Shift+F3",state = any_records_state, image = self.ico_empty,compound='left')
             pop_add_separator()
-            pop_add_command(label = STR('Clear Search Results'),command = self.find_clear, image = self.ico_empty,compound='left',state = 'normal' if self.any_valid_find_results else 'disabled')
+            pop_add_command(label = STR('Clear Search Results'),command = self.clear_search_results, image = self.ico_empty,compound='left',state = 'normal' if self.any_valid_search_results else 'disabled')
             pop_add_separator()
             pop_add_command(label = STR('Open File'),command = self.open_file, accelerator="Ctrl+Enter", image = self.ico_empty,compound='left')
             pop_add_command(label = STR('Open Location'),command = self.open_location, accelerator="Ctrl+Shift+Enter", image = self.ico_empty,compound='left')
@@ -1808,6 +1975,7 @@ class GuiNavigationMixin:
                     self.info_dialog_on_main.show('Error',res2)
                     self.new_group()
                 elif group_item:=self.group_to_item.get(res):
+                    self.column_sort(self.tree)
                     self.tree.selection_set(group_item)
                     self.select_and_focus(group_item)
     def remove_group(self):
@@ -1844,7 +2012,7 @@ class GuiNavigationMixin:
                 tree.delete(group_item)
                 self.group_to_size_sum.pop(group,None)
 
-                self.find_clear()
+                self.clear_search_results()
                 self.focus_nearest_tree_item(group_item,previous_visible_items)
     def remove_from_group(self):
         record = self.current_record
@@ -1863,7 +2031,7 @@ class GuiNavigationMixin:
                 self.group_to_size_sum[group]-=size
                 self.single_group_update_size(group)
 
-            self.find_clear()
+            self.clear_search_results()
 
             self.column_sort(self.tree)
             self.focus_tree_item(self.record_to_item[record])
@@ -1914,7 +2082,7 @@ class GuiNavigationMixin:
 
                         self.open_item_with_update(group_item)
 
-                        self.find_clear()
+                        self.clear_search_results()
 
                         self.column_sort(self.tree)
                         self.focus_tree_item(record_item)
@@ -1937,8 +2105,8 @@ class GuiNavigationMixin:
 
         if colname_real in ('data','size','ctime'):
             for record in librer_core.records:
-                record.find_items_postroces_and_sort(colname_real,reverse)
-            #print(record.find_result)
+                record.search_items_postroces_and_sort(colname_real,reverse)
+            #print(record.search_result)
 
         self.column_sort(tree)
     def tree_sort_item(self,parent_item):
@@ -1998,7 +2166,7 @@ class GuiNavigationMixin:
     def column_sort(self, tree):
         focused_item=tree.focus()
         self.status('Sorting...')
-        self.find_result_navigation_order = None
+        self.search_result_navigation_order = None
         colname,sort_index,is_numeric,reverse,group_code,dir_code,non_dir_code = self.column_sort_last_params
 
         self.column_sort_set_arrow(tree)

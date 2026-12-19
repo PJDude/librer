@@ -66,21 +66,22 @@ class LibrerRecord:
         self._header_history_loaded = True
         self._header_info_data = None
         self._loaded_header_from_cache = False
+        self._header_cache_rejection = None
 
         self.filestructure = ()
-        self.customdata = []
-        self.filenames = []
+        self.customdata = ()
+        self.filenames = ()
         self.cd_indexes = {}
 
-        self.find_results = []
+        self.search_results = []
 
         self.abort_action = False
 
         self.file_name = ''
         self.file_path = ''
 
-    def find_results_clean(self):
-        self.find_results = []
+    def search_results_clean(self):
+        self.search_results = []
 
     def abort(self):
         self.abort_action = True
@@ -116,6 +117,7 @@ class LibrerRecord:
         self._header_info_data = None
         self._record_header_parts = None
         self._loaded_header_from_cache = False
+        self._header_cache_rejection = None
         self._customdata_extracted_size = None
 
         if isinstance(header_cache,dict):
@@ -125,6 +127,8 @@ class LibrerRecord:
                 cached_mtime_ns=header_cache['mtime_ns']
                 cached_header_data=dict(cached_header) if isinstance(cached_header,dict) else None
                 cached_record_size=header_cache['record_size']
+                cached_ctime_ns=header_cache['ctime_ns']
+                cached_file_id=header_cache['file_id']
                 cached_cd_size=header_cache['cd_size']
                 cached_cd_refs=header_cache['cd_refs']
                 record_stat=stat(file_path)
@@ -135,12 +139,18 @@ class LibrerRecord:
                     or not isinstance(cached_version,str)
                     or type(cached_mtime_ns) is not int
                     or type(cached_record_size) is not int
-                    or cached_record_size!=record_stat.st_size
+                    or type(cached_ctime_ns) is not int
+                    or type(cached_file_id) is not int
                     or type(cached_cd_size) is not int
                     or cached_cd_size < -1
                     or type(cached_cd_refs) is not int
                     or cached_cd_refs < -1
-                    or record_stat.st_mtime_ns!=cached_mtime_ns
+                    or record_header_cache_stat_data(record_stat)!={
+                        'mtime_ns':cached_mtime_ns,
+                        'ctime_ns':cached_ctime_ns,
+                        'file_id':cached_file_id,
+                        'record_size':cached_record_size,
+                    }
                 ):
                     raise ValueError('invalid cached record header')
 
@@ -166,11 +176,17 @@ class LibrerRecord:
                     raise ValueError('cached record requires legacy import')
 
                 self.prepare_info()
-                if stat(file_path).st_mtime_ns!=cached_mtime_ns:
+                if record_header_cache_stat_data(stat(file_path))!={
+                    'mtime_ns':cached_mtime_ns,
+                    'ctime_ns':cached_ctime_ns,
+                    'file_id':cached_file_id,
+                    'record_size':cached_record_size,
+                }:
                     raise ValueError('record changed while loading cached header')
                 self._loaded_header_from_cache=True
                 return False
-            except Exception:
+            except Exception as cache_error:
+                self._header_cache_rejection=str(cache_error)
                 self._header_info_loaded=False
 
         try:
@@ -450,6 +466,10 @@ class LibrerRecord:
                 diagnostic_header,data,diagnostic_header.compression_level,
                 component_name,writer,True,
             )
+            writer.writestr(
+                f'{component_name}.json',
+                json_dumps(data,ensure_ascii=False,indent=2,sort_keys=True),
+            )
 
         for component_name,_attribute_name in record_filesystem_components:
             write_component(component_name,filesystem_data[component_name])
@@ -465,7 +485,8 @@ class LibrerRecord:
         quant_files = 0
         quant_folders = 0
 
-        self.header.files_cde_size_sum=0
+        record_header=self.header
+        record_header.files_cde_size_sum=0
 
         # Reserve index zero for the record root. Every scanned entry is added
         # directly to the indexed representation; no recursive scan_data tree
@@ -478,6 +499,16 @@ class LibrerRecord:
         self.fs_parents=[-1]
         self.scan_cd_info={}
         self._scan_packed=False
+        fs_names=self.fs_names
+        fs_codes=self.fs_codes
+        fs_sizes=self.fs_sizes
+        fs_times=self.fs_times
+        fs_parents=self.fs_parents
+        fs_names_append=fs_names.append
+        fs_codes_append=fs_codes.append
+        fs_sizes_append=fs_sizes.append
+        fs_times_append=fs_times.append
+        fs_parents_append=fs_parents.append
 
         #########################
         time_start = perf_counter()
@@ -489,20 +520,30 @@ class LibrerRecord:
 
         exclude=tuple(exclude_str.split(';' if windows else ':')) if exclude_str else None
 
-        path_join_loc = path_join
+        path_join_loc=path_join
+        scandir_loc=scandir
+        stat_loc=stat
+        is_hidden_loc=is_hidden
+        fnmatch_loc=fnmatch
+        abspath_loc=abspath
+        normpath_loc=normpath
+        sep_join=sep.join
         LUT_encode_loc = LUT_encode
         cde_list_loc = cde_list
         customdata_pool={}
         self.customdata_pool=customdata_pool
-        self.customdata_pool_index=0
+        customdata_pool_index=0
         self.cd_stat=[0]*len(cde_list_loc)
-        self_header_scan_path=self.header.scan_path
+        cd_stat=self.cd_stat
+        self_header_scan_path=record_header.scan_path
+        files_cde_size_sum=0
 
         def collect_cde_candidate(scan_index,entry_name,parent_relpath,size,is_dir,is_symlink,is_bind):
+            nonlocal customdata_pool_index, files_cde_size_sum
             if not cde_list_loc or is_dir or is_symlink or is_bind:
                 return
 
-            full_file_path=normpath(abspath(sep.join([self_header_scan_path,parent_relpath,entry_name]))).replace('/',sep)
+            full_file_path=normpath_loc(abspath_loc(sep_join([self_header_scan_path,parent_relpath,entry_name]))).replace('/',sep)
             rule_nr=-1
             for expressions,use_smin,smin_int,use_smax,smax_int,executable,parameters,shell,timeout,crc in cde_list_loc:
                 if any(abort_list):
@@ -516,12 +557,12 @@ class LibrerRecord:
                 for expr in expressions:
                     if any(abort_list):
                         break
-                    if fnmatch(full_file_path,expr):
-                        subpath=sep.join([parent_relpath,entry_name]) if parent_relpath else entry_name
-                        customdata_pool[self.customdata_pool_index]=(scan_index,subpath,rule_nr,size)
-                        self.customdata_pool_index+=1
-                        self.cd_stat[rule_nr]+=1
-                        self.header.files_cde_size_sum+=size
+                    if fnmatch_loc(full_file_path,expr):
+                        subpath=sep_join([parent_relpath,entry_name]) if parent_relpath else entry_name
+                        customdata_pool[customdata_pool_index]=(scan_index,subpath,rule_nr,size)
+                        customdata_pool_index+=1
+                        cd_stat[rule_nr]+=1
+                        files_cde_size_sum+=size
                         matched=True
                         break
                 if matched:
@@ -537,17 +578,17 @@ class LibrerRecord:
             nonlocal sum_size, quant_files, quant_folders
 
             try:
-                with scandir(path) as res:
+                with scandir_loc(path) as res:
                     local_folder_size = 0
                     local_folder_files_count = 0
                     local_folder_folders_count = 0
 
                     for entry in res:
-                        if include_hidden or (not is_hidden(entry)):
+                        if include_hidden or (not is_hidden_loc(entry)):
                             entry_name = entry.name
 
                             entry_name_to_check = entry_name.upper() if windows else entry_name
-                            if (not bool(exclude) or all([not fnmatch(entry_name_to_check,exclude_elem) for exclude_elem in exclude]) ):
+                            if (not bool(exclude) or all([not fnmatch_loc(entry_name_to_check,exclude_elem) for exclude_elem in exclude]) ):
                                 subitems+=1
                                 if any(abort_list) :
                                     break
@@ -558,7 +599,7 @@ class LibrerRecord:
 
                                 scan_index=None
                                 try:
-                                    stat_res = stat(entry)
+                                    stat_res = stat_loc(entry)
                                     mtime = int(stat_res.st_mtime)
                                     dev=stat_res.st_dev
                                 except Exception as e:
@@ -569,12 +610,12 @@ class LibrerRecord:
                                     mtime=0
                                     has_files = False
                                     code=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,False,has_files,False,False,False,False)]
-                                    scan_index=len(self.fs_names)
-                                    self.fs_names.append(entry_name)
-                                    self.fs_codes.append(code)
-                                    self.fs_sizes.append(size)
-                                    self.fs_times.append(mtime)
-                                    self.fs_parents.append(parent_index)
+                                    scan_index=len(fs_names)
+                                    fs_names_append(entry_name)
+                                    fs_codes_append(code)
+                                    fs_sizes_append(size)
+                                    fs_times_append(mtime)
+                                    fs_parents_append(parent_index)
                                 else:
                                     is_bind=False
                                     if check_dev:
@@ -598,14 +639,14 @@ class LibrerRecord:
                                             # every child can store its parent index immediately.
                                             has_files=False
                                             code=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,False,has_files,False,False,False,False)]
-                                            scan_index=len(self.fs_names)
-                                            self.fs_names.append(entry_name)
-                                            self.fs_codes.append(code)
-                                            self.fs_sizes.append(0)
-                                            self.fs_times.append(mtime)
-                                            self.fs_parents.append(parent_index)
+                                            scan_index=len(fs_names)
+                                            fs_names_append(entry_name)
+                                            fs_codes_append(code)
+                                            fs_sizes_append(0)
+                                            fs_times_append(mtime)
+                                            fs_parents_append(parent_index)
                                             try:
-                                                child_relpath=sep.join([parent_relpath,entry_name]) if parent_relpath else entry_name
+                                                child_relpath=sep_join([parent_relpath,entry_name]) if parent_relpath else entry_name
                                                 size,sub_sub_items = scan_rec(path_join_loc(path,entry_name),scan_index,dev_call,child_relpath)
                                             except Exception as sre:
                                                 print_func( ('error',f'{path=},error:{sre=}'),True )
@@ -628,16 +669,16 @@ class LibrerRecord:
 
                                     if scan_index is None:
                                         code=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,False,has_files,False,False,False,False)]
-                                        scan_index=len(self.fs_names)
-                                        self.fs_names.append(entry_name)
-                                        self.fs_codes.append(code)
-                                        self.fs_sizes.append(size)
-                                        self.fs_times.append(mtime)
-                                        self.fs_parents.append(parent_index)
+                                        scan_index=len(fs_names)
+                                        fs_names_append(entry_name)
+                                        fs_codes_append(code)
+                                        fs_sizes_append(size)
+                                        fs_times_append(mtime)
+                                        fs_parents_append(parent_index)
                                     else:
                                         code=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,False,has_files,False,False,False,False)]
-                                        self.fs_codes[scan_index]=code
-                                        self.fs_sizes[scan_index]=size
+                                        fs_codes[scan_index]=code
+                                        fs_sizes[scan_index]=size
 
                                 collect_cde_candidate(scan_index,entry_name,parent_relpath,size,is_dir,is_symlink,is_bind)
 
@@ -658,23 +699,24 @@ class LibrerRecord:
         print_func( ('info',f'{exclude=}'),True )
 
         scan_rec(self.header.scan_path,0)
+        self.customdata_pool_index=customdata_pool_index
+        record_header.files_cde_size_sum=files_cde_size_sum
 
-        self_header = self.header
-        self_header.scanned_size = sum_size
-        self_header.quant_files = quant_files
-        self_header.quant_folders = quant_folders
+        record_header.scanned_size = sum_size
+        record_header.quant_files = quant_files
+        record_header.quant_folders = quant_folders
 
         time_end = perf_counter()
 
         try:
-            self.header.free=disk_usage(self.header.scan_path).free
+            record_header.free=disk_usage(record_header.scan_path).free
         except Exception as e:
             # Network, removable, or permission-restricted Windows paths may
             # be scannable even when free-space lookup is unavailable.
-            print_func(('info',f'disk usage unavailable for {self.header.scan_path}: {e}'),True)
-            self.header.free=-1
+            print_func(('info',f'disk usage unavailable for {record_header.scan_path}: {e}'),True)
+            record_header.free=-1
 
-        self.header.scanning_time = time_end-time_start
+        record_header.scanning_time = time_end-time_start
 
         self.filenames = tuple(sorted(list(filenames_set)))
 
@@ -755,6 +797,7 @@ class LibrerRecord:
     def extract_customdata(self,print_func,abort_list,max_subprocesses=0):
         self_header = self.header
         scan_path = self_header.scan_path
+        scan_cd_info=self.scan_cd_info
 
         threads=max_subprocesses
         print_func( ('info',f'custom data extraction {max_subprocesses=}...'),True)
@@ -775,12 +818,16 @@ class LibrerRecord:
             threads = cpu_count()
 
         customdata_pool_per_thread = defaultdict(list)
+        customdata_pool_per_thread_append=[
+            customdata_pool_per_thread[thread_index].append
+            for thread_index in range(threads)
+        ]
         timeout_semi_list_per_thread = { thread_index:[None] for thread_index in range(threads) }
         self.killed = { thread_index:False for thread_index in range(threads) }
 
         thread_index = 0
         for val_tuple in self.customdata_pool.values():
-            customdata_pool_per_thread[thread_index].append(val_tuple)
+            customdata_pool_per_thread_append[thread_index](val_tuple)
             thread_index+=1
             thread_index %= threads
 
@@ -900,7 +947,7 @@ class LibrerRecord:
                             CD_EMPTY_ID_loc:empty
                         }
 
-                self.scan_cd_info[scan_index]=new_elem
+                scan_cd_info[scan_index]=new_elem
 
             sys.exit() #thread
 
@@ -968,8 +1015,9 @@ class LibrerRecord:
         print_func( ('info','Custom data extraction finished. Merging ...'),True)
 
         customdata_helper={}
+        customdata=[]
         cd_index=0
-        self_customdata_append = self.customdata.append
+        customdata_append = customdata.append
 
         files_cde_errors_quant = defaultdict(int)
         customdata_stats_size=defaultdict(int)
@@ -987,7 +1035,7 @@ class LibrerRecord:
                 customdata_stats_time[rule_nr] += val
 
             for (scan_index,subpath,rule_nr,size) in customdata_pool_per_thread[thread_index]:
-                new_elem = self.scan_cd_info[scan_index]
+                new_elem = scan_cd_info[scan_index]
                 cd_field = new_elem[CD_DATA_ID_loc]
 
                 try:
@@ -997,7 +1045,7 @@ class LibrerRecord:
                     customdata_helper[cd_field] = new_elem[CD_INDEX_ID_loc] = cd_index
                     cd_index+=1
 
-                    self_customdata_append(cd_field)
+                    customdata_append(record_data_to_tuples(cd_field))
 
                     customdata_stats_size[rule_nr]+=asizeof(cd_field)
                     customdata_stats_uniq[rule_nr]+=1
@@ -1016,6 +1064,7 @@ class LibrerRecord:
         self_header.cde_stats_uniq=customdata_stats_uniq
         self_header.cde_stats_refs=customdata_stats_refs
         self_header.cde_stats_time=customdata_stats_time
+        self.customdata=tuple(customdata)
 
         print_func(('cde-done',cde_size_extracted,cde_errors_quant_all,files_cde_quant,files_cde_size),True)
 
@@ -1141,76 +1190,95 @@ class LibrerRecord:
             results_queue_put(('info',message))
 
         LUT_encode_loc=LUT_encode
+        LUT_decode_loc=LUT_decode
         self_header=self.header
+        fs_names=self.fs_names
+        fs_codes=self.fs_codes
+        fs_sizes=self.fs_sizes
+        fs_times=self.fs_times
+        fs_parents=self.fs_parents
+        cd_indexes=self.cd_indexes
+        cd_indexes_pop=cd_indexes.pop
+        scan_cd_info=self.scan_cd_info
+        scan_cd_info_get=scan_cd_info.get
         # Apply CDE results to their existing nodes, then sort sibling indices
         # with the same code/size/time key used by the former tuple converter.
         children_by_parent=defaultdict(list)
         report_progress('Building filesystem parent index ...')
-        for batch in iter_batches(len(self.fs_parents)):
+        for batch in iter_batches(len(fs_parents)):
             for index in batch:
-                parent_index=self.fs_parents[index]
+                parent_index=fs_parents[index]
                 if parent_index>=0:
                     children_by_parent[parent_index].append(index)
+        children_by_parent_get=children_by_parent.get
 
-        if self.fs_names:
-            root_bits=list(LUT_decode[self.fs_codes[0]])
+        if fs_names:
+            root_bits=list(LUT_decode_loc[fs_codes[0]])
             root_bits[5]=bool(children_by_parent.get(0))
-            self.fs_codes[0]=LUT_encode_loc[tuple(root_bits)]
+            fs_codes[0]=LUT_encode_loc[tuple(root_bits)]
 
         report_progress('Merging custom data indexes and filesystem flags ...')
-        for batch in iter_batches(max(0,len(self.fs_names)-1)):
+        for batch in iter_batches(max(0,len(fs_names)-1)):
             for index in batch:
                 index+=1
                 try:
-                    is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=LUT_decode[self.fs_codes[index]]
-                    has_files=bool(children_by_parent.get(index))
-                    info_dict=self.scan_cd_info.get(index,{})
-                    has_cd=CD_OK_ID in info_dict
-                    cd_ok=bool(info_dict.get(CD_OK_ID,False))
-                    cd_aborted=bool(info_dict.get(CD_ABORTED_ID,False))
-                    cd_empty=bool(info_dict.get(CD_EMPTY_ID,False))
-                    cd_index=info_dict.get(CD_INDEX_ID) if has_cd else None
-                    if cd_index is None:
-                        self.cd_indexes.pop(index,None)
+                    is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2=LUT_decode_loc[fs_codes[index]]
+                    has_files=bool(children_by_parent_get(index))
+                    info_dict=scan_cd_info_get(index)
+                    if info_dict is None:
+                        has_cd=cd_ok=cd_aborted=cd_empty=False
+                        cd_index=None
                     else:
-                        self.cd_indexes[index]=cd_index
-                    self.fs_codes[index]=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2)]
+                        info_dict_get=info_dict.get
+                        has_cd=CD_OK_ID in info_dict
+                        cd_ok=bool(info_dict_get(CD_OK_ID,False))
+                        cd_aborted=bool(info_dict_get(CD_ABORTED_ID,False))
+                        cd_empty=bool(info_dict_get(CD_EMPTY_ID,False))
+                        cd_index=info_dict_get(CD_INDEX_ID) if has_cd else None
+                    if cd_index is None:
+                        cd_indexes_pop(index,None)
+                    else:
+                        cd_indexes[index]=cd_index
+                    fs_codes[index]=LUT_encode_loc[(is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2)]
                 except Exception as e:
                     results_queue_put(f'pack_data error:{e}')
 
         report_progress('Sorting entries by code, size, and time ...')
-        sort_key=lambda index:(self.fs_codes[index],self.fs_sizes[index],self.fs_times[index])
+        sort_key=lambda index:(fs_codes[index],fs_sizes[index],fs_times[index])
         for children in children_by_parent.values():
             check_cancelled()
             children.sort(key=sort_key)
 
-        order=[0] if self.fs_names else []
-        stack=[0] if self.fs_names else []
-        order_total=max(0,len(self.fs_names)-1)
+        order=[0] if fs_names else []
+        stack=[0] if fs_names else []
+        order_extend=order.extend
+        stack_pop=stack.pop
+        stack_extend=stack.extend
+        order_total=max(0,len(fs_names)-1)
         order_count_width=max(12,len(str(order_total)))
         order_last_report=perf_counter()
         order_progress=f'{len(order)-1:>{order_count_width}}/{order_total:>{order_count_width}}'
         report_progress(f'Ordering directory entries: {order_progress} ...')
         while stack:
             check_cancelled()
-            parent_index=stack.pop()
-            children=children_by_parent.get(parent_index,())
-            order.extend(children)
+            parent_index=stack_pop()
+            children=children_by_parent_get(parent_index,())
+            order_extend(children)
             now=perf_counter()
             if now-order_last_report>=0.5:
                 order_last_report=now
                 order_progress=f'{len(order)-1:>{order_count_width}}/{order_total:>{order_count_width}}'
                 report_progress(f'Ordering directory entries: {order_progress} ...')
-            subfolders=[index for index in children if children_by_parent.get(index)]
-            stack.extend(reversed(subfolders))
+            subfolders=[index for index in children if children_by_parent_get(index)]
+            stack_extend(reversed(subfolders))
             now=perf_counter()
             if now-order_last_report>=0.5:
                 order_last_report=now
                 order_progress=f'{len(order)-1:>{order_count_width}}/{order_total:>{order_count_width}}'
                 report_progress(f'Ordering directory entries: {order_progress} ...')
 
-        if len(order)!=len(self.fs_names):
-            results_queue_put(f'pack_data error:unreachable nodes {len(self.fs_names)-len(order)}')
+        if len(order)!=len(fs_names):
+            results_queue_put(f'pack_data error:unreachable nodes {len(fs_names)-len(order)}')
             return
 
         report_progress('Reindexing filesystem names, codes, sizes, times, and parents ...')
@@ -1223,15 +1291,20 @@ class LibrerRecord:
         packed_sizes=[]
         packed_times=[]
         packed_parents=[]
+        packed_names_append=packed_names.append
+        packed_codes_append=packed_codes.append
+        packed_sizes_append=packed_sizes.append
+        packed_times_append=packed_times.append
+        packed_parents_append=packed_parents.append
         for batch in iter_batches(len(order)):
             for new_index in batch:
                 old_index=order[new_index]
-                packed_names.append(self.fs_names[old_index])
-                packed_codes.append(self.fs_codes[old_index])
-                packed_sizes.append(self.fs_sizes[old_index])
-                packed_times.append(self.fs_times[old_index])
-                parent_index=self.fs_parents[old_index]
-                packed_parents.append(-1 if parent_index<0 else old_to_new[parent_index])
+                packed_names_append(fs_names[old_index])
+                packed_codes_append(fs_codes[old_index])
+                packed_sizes_append(fs_sizes[old_index])
+                packed_times_append(fs_times[old_index])
+                parent_index=fs_parents[old_index]
+                packed_parents_append(-1 if parent_index<0 else old_to_new[parent_index])
         check_cancelled()
         self.fs_names=tuple(packed_names)
         self.fs_codes=tuple(packed_codes)
@@ -1239,7 +1312,7 @@ class LibrerRecord:
         self.fs_times=tuple(packed_times)
         packed_cd_indexes={}
         report_progress('Reindexing custom data references ...')
-        for n,(old_index,cd_index) in enumerate(self.cd_indexes.items()):
+        for n,(old_index,cd_index) in enumerate(cd_indexes.items()):
             if n%batch_size==0:
                 check_cancelled()
             packed_cd_indexes[old_to_new[old_index]]=cd_index
@@ -1344,26 +1417,32 @@ class LibrerRecord:
     ##########################
     def parents2children_conv(self):
         fs_children=defaultdict(list)
+        fs_parents=self.fs_parents
+        fs_codes=self.fs_codes
+        lut_decode=LUT_decode
+        lut_encode=LUT_encode
+        fs_children_get=fs_children.get
 
-        for index,parent_index in enumerate(self.fs_parents):
+        for index,parent_index in enumerate(fs_parents):
             fs_children[parent_index].append(index)
 
         # The table uses has_files to decide whether to expand a directory.
         # Rebuild that bit from the authoritative parent index so records with
         # stale flags still show their children when opened.
-        fs_codes=list(self.fs_codes)
+        fs_codes=list(fs_codes)
         for index,code in enumerate(fs_codes):
-            code_bits=list(LUT_decode[code])
-            has_children=bool(fs_children.get(index))
+            code_bits=list(lut_decode[code])
+            has_children=bool(fs_children_get(index))
             if code_bits[5]!=has_children:
                 code_bits[5]=has_children
-                fs_codes[index]=LUT_encode[tuple(code_bits)]
+                fs_codes[index]=lut_encode[tuple(code_bits)]
+
+        fs_children_by_index={}
+
+        for index in range(len(fs_parents)):
+            fs_children_by_index[index]=tuple(fs_children_get(index,()))
         self.fs_codes=tuple(fs_codes)
-
-        self.fs_children={}
-
-        for index in range(len(self.fs_parents)):
-            self.fs_children[index]=tuple(fs_children.get( index,[] ) )
+        self.fs_children=fs_children_by_index
         #print(f'{self.fs_children=}')
 
     ##########################
@@ -1371,13 +1450,19 @@ class LibrerRecord:
         children_of_parent=defaultdict(list)
 
         LUT_decode_loc = LUT_decode
+        cd_indexes_get=self.cd_indexes.get
+        fs_names=self.fs_names
+        fs_codes=self.fs_codes
+        fs_sizes=self.fs_sizes
+        fs_times=self.fs_times
+        fs_parents=self.fs_parents
 
-        for index,(name,code,size,mtime,parent) in enumerate(zip(self.fs_names,self.fs_codes,self.fs_sizes,self.fs_times,self.fs_parents)):
-            cd_nr=self.cd_indexes.get(index)
+        for index,(name,code,size,mtime,parent) in enumerate(zip(fs_names,fs_codes,fs_sizes,fs_times,fs_parents)):
+            cd_nr=cd_indexes_get(index)
             children_of_parent[parent].append( (index,name,code,size,mtime,cd_nr) )
 
-        new_filenames=list(sorted(set(self.fs_names)))
-        new_filenames_index = new_filenames.index
+        new_filenames=list(sorted(set(fs_names)))
+        new_filenames_index={name:index for index,name in enumerate(new_filenames)}
 
         def get_data_level(parent_index):
             res_dict={}
@@ -1385,7 +1470,7 @@ class LibrerRecord:
 
             for (index,name,code,size,mtime,cd_nr) in children_of_parent[parent_index]:
                 is_dir,is_file,is_symlink,is_bind,has_cd,has_files,cd_ok,cd_aborted,cd_empty,aux2 = LUT_decode_loc[code]
-                name_nr = new_filenames_index(name)
+                name_nr = new_filenames_index[name]
                 data_entry = [name_nr,code,size,mtime]
 
                 if has_files:
@@ -1417,7 +1502,7 @@ class LibrerRecord:
 
     ########################################################################################
 
-    def find_items(self,
+    def search_items(self,
             print_func,
             size_min,size_max,
             timestamp_min,timestamp_max,
@@ -1430,8 +1515,15 @@ class LibrerRecord:
 
         self.decompress_filestructure()
 
+        fs_names=self.fs_names
+        fs_codes=self.fs_codes
+        fs_sizes=self.fs_sizes
+        fs_times=self.fs_times
+        fs_parents=self.fs_parents
+        cd_indexes_get=self.cd_indexes.get
+
         search_progress = 0
-        total_items = len(self.fs_names)
+        total_items = len(fs_names)
         last_progress_report = perf_counter()
         search_aborted = False
 
@@ -1470,12 +1562,12 @@ class LibrerRecord:
         cd_func_to_call_res_cache = {}
 
         self_index_to_path_tuple = self.index_to_path_tuple
-        for index,(name,code,size,mtime,parent) in enumerate(zip(self.fs_names,self.fs_codes,self.fs_sizes,self.fs_times,self.fs_parents)):
+        for index,(name,code,size,mtime,parent) in enumerate(zip(fs_names,fs_codes,fs_sizes,fs_times,fs_parents)):
             if cancel_check and cancel_check():
                 search_aborted = True
                 break
 
-            cd_nr=self.cd_indexes.get(index)
+            cd_nr=cd_indexes_get(index)
             search_progress +=1
             if progress_callback:
                 now=perf_counter_loc()
@@ -1499,7 +1591,7 @@ class LibrerRecord:
                             try:
                                 name_func_to_call_res = name_func_to_call_res_cache[name] = name_func_to_call(name)
                             except Exception as e:
-                                print_info_fn(f'find_items(1a):{e}' )
+                                print_info_fn(f'search_items(1a):{e}' )
                                 continue
 
                         if name_func_to_call_res:
@@ -1534,7 +1626,7 @@ class LibrerRecord:
                         try:
                             name_func_to_call_res = name_func_to_call_res_cache[name] = name_func_to_call(name)
                         except Exception as e:
-                            print_info_fn(f'find_items(1b):{e}' )
+                            print_info_fn(f'search_items(1b):{e}' )
                             continue
 
                     if not name_func_to_call_res:
@@ -1560,7 +1652,7 @@ class LibrerRecord:
                             try:
                                 cd_func_to_call_res = cd_func_to_call_res_cache[cd_nr] = cd_func_to_call(cd_data)
                             except Exception as e:
-                                print_info_fn(f'find_items(2):{e}' )
+                                print_info_fn(f'search_items(2):{e}' )
                                 continue
 
                         if not cd_func_to_call_res:
@@ -1597,8 +1689,8 @@ class LibrerRecord:
         print_func( (search_progress,) )
         return search_aborted
 
-    def find_items_postroces_and_sort(self,what,reverse):
-        self_find_results=self.find_results
+    def search_items_postroces_and_sort(self,what,reverse):
+        self_search_results=self.search_results
         def numeric_sort_value(value):
             try:
                 return int(value)
@@ -1608,13 +1700,13 @@ class LibrerRecord:
         #names_tuple,size,mtime,index
 
         if what=='data':
-            self.find_results.sort(key = lambda x : x[0],reverse=reverse)
+            self.search_results.sort(key = lambda x : x[0],reverse=reverse)
         elif what=='size':
-            self.find_results.sort(key = lambda x : (x[0][0:-1],numeric_sort_value(x[1])),reverse=reverse)
-            #self.find_results.sort(key = lambda x : x[1],reverse=reverse)
+            self.search_results.sort(key = lambda x : (x[0][0:-1],numeric_sort_value(x[1])),reverse=reverse)
+            #self.search_results.sort(key = lambda x : x[1],reverse=reverse)
         elif what=='ctime':
-            self.find_results.sort(key = lambda x : (x[0][0:-1],numeric_sort_value(x[2])),reverse=reverse)
-            #self.find_results.sort(key = lambda x : x[2],reverse=reverse)
+            self.search_results.sort(key = lambda x : (x[0][0:-1],numeric_sort_value(x[2])),reverse=reverse)
+            #self.search_results.sort(key = lambda x : x[2],reverse=reverse)
         else:
             print('error unknown sorting',what,reverse)
 
@@ -1988,13 +2080,18 @@ class LibrerRecord:
 
         ext_stats=defaultdict(int)
         ext_stats_size=defaultdict(int)
-        for name,code,size in zip(self.fs_names,self.fs_codes,self.fs_sizes):
-            is_file=LUT_decode[code][1]
-            is_symlink=LUT_decode[code][2]
+        fs_names=self.fs_names
+        fs_codes=self.fs_codes
+        fs_sizes=self.fs_sizes
+        lut_decode=LUT_decode
+        pathlib_path=pathlib_Path
+        for name,code,size in zip(fs_names,fs_codes,fs_sizes):
+            is_file=lut_decode[code][1]
+            is_symlink=lut_decode[code][2]
             if not is_file:
                 continue
 
-            extension=pathlib_Path(name).suffix
+            extension=pathlib_path(name).suffix
             ext_stats[extension]+=1
             if not is_symlink and size>=0:
                 ext_stats_size[extension]+=size
@@ -2010,6 +2107,7 @@ class LibrerRecord:
             data=unpackb(serialized,strict_map_key=False)
         else:
             data=loads(serialized)
+        data=record_data_to_tuples(data)
         stats=(len(compressed),len(serialized),asizeof(data)) if collect_stats else None
         return data,stats
 
@@ -2218,12 +2316,14 @@ class LibrerRecord:
                     else:
                         filestructure,filestructure_stats=self._decode_component(zip_file,'filestructure',decompressor,collect_storage_stats)
                         filenames,filenames_stats=self._decode_component(zip_file,'filenames',decompressor,collect_storage_stats)
+                        self.filestructure=filestructure
+                        self.filenames=filenames
 
                         if collect_storage_stats:
                             filesystem_storage_stats['filestructure']=filestructure_stats
                             filesystem_storage_stats['filenames']=filenames_stats
 
-                        self.filestructure_old2new(filestructure,filenames)
+                        self.filestructure_old2new(self.filestructure,self.filenames)
 
                     self.parents2children_conv()
 
@@ -2261,10 +2361,11 @@ class LibrerRecord:
             with ZipFile(self.file_path, "r") as zip_file:
                 try:
                     cd_component=record_component_name(zip_file,'cd')
-                    self.customdata,_=self._decode_component(zip_file,cd_component)
+                    customdata,_=self._decode_component(zip_file,cd_component)
+                    self.customdata=customdata
                     self._customdata_extracted_size=self._measure_customdata_size(self.customdata)
                 except:
-                    self.customdata=[]
+                    self.customdata=()
                     self._customdata_extracted_size=0
                 gc_collect()
 
@@ -2280,5 +2381,5 @@ class LibrerRecord:
         if hasattr(self,'customdata'):
             del self.customdata
         gc_collect()
-        self.customdata = []
+        self.customdata = ()
         self.prepare_info()

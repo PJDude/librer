@@ -41,16 +41,7 @@ class GuiRecordsMixin:
         # Resolve the target from the current tree context when the user
         # starts the scan. The dialog's saved value may be stale if selection
         # changed while the scan dialog was open.
-        focused_item=self.tree.focus()
-        if focused_item and self.tree.tag_has(self.GROUP,focused_item):
-            group_values=self.tree.item(focused_item,'values')
-            group=group_values[0] if group_values else self.current_group
-        elif self.current_record:
-            group=librer_core.get_record_group(self.current_record)
-        elif self.current_group:
-            group=self.current_group
-        else:
-            group=self.scan_dialog_group
+        group=self.get_selected_tree_group()
 
         path_to_scan_from_entry = str(abspath(self.path_to_scan_entry_var.get()))
 
@@ -540,7 +531,7 @@ class GuiRecordsMixin:
         self_progress_dialog_on_scan_update_lab_image(2,self_ico_empty)
         ##################################
 
-        self.find_clear()
+        self.clear_search_results()
 
         return True
     def resolve_duplicate_scan_records(self,old_records,new_record):
@@ -646,7 +637,7 @@ class GuiRecordsMixin:
             self.group_to_size_sum[group]-=size
             self.single_group_update_size(group)
 
-        self.find_clear()
+        self.clear_search_results()
         self.status_record.configure(image=self.ico_empty,text='---',compound='left')
 
         replacement_item=(
@@ -689,12 +680,7 @@ class GuiRecordsMixin:
         self.scan_max_subprocesses_var.set(default_max_subprocesses)
         self.scan_max_subprocesses_var_int.set(default_max_subprocesses)
 
-        group = None
-        if self.current_group:
-            group = self.current_group
-        elif self.current_record :
-            if group_temp:=librer_core.get_record_group(self.current_record):
-                group = group_temp
+        group=self.get_selected_tree_group()
 
         if group:
             dialog.widget.title(STR('Create new data record in group:') + f'{group}' )
@@ -979,28 +965,28 @@ class GuiRecordsMixin:
 
         item = self.record_to_item[record]
         self.tree.item(item,image=self.get_record_raw_icon(record))
-    def set_find_result_record_index(self):
+    def set_search_result_record_index(self):
         if self.current_record:
             new_index=librer_core.records_sorted.index(self.current_record)
-            self.find_result_record_index = new_index
+            self.search_result_record_index = new_index
             record_results = [
-                result for record, result in self.get_find_results_in_tree_order()
+                result for record, result in self.get_search_results_in_tree_order()
                 if record is self.current_record
             ]
             if record_results:
                 first_result = record_results[0]
-                self.find_result_index = self.current_record.find_results.index(first_result)
-                self.find_result_navigation_current = (self.current_record, str(first_result[3]))
+                self.search_result_index = self.current_record.search_results.index(first_result)
+                self.search_result_navigation_current = (self.current_record, str(first_result[3]))
             else:
-                self.find_result_index = 0
-                self.find_result_navigation_current = None
-    def set_find_result_indexes(self,subpath_list=None):
+                self.search_result_index = 0
+                self.search_result_navigation_current = None
+    def set_search_result_indexes(self,subpath_list=None):
         if subpath_list:
             path_tuple = tuple(subpath_list)
-            for record, result in self.get_find_results_in_tree_order():
+            for record, result in self.get_search_results_in_tree_order():
                 if record is self.current_record and result[0] == path_tuple:
-                    self.find_result_index = record.find_results.index(result)
-                    self.find_result_navigation_current = (record, str(result[3]))
+                    self.search_result_index = record.search_results.index(result)
+                    self.search_result_navigation_current = (record, str(result[3]))
                     break
     @restore_status_line
     def locate_found_item(self,item):
@@ -1031,13 +1017,21 @@ class GuiRecordsMixin:
                 self.info_dialog_on_main.show('cannot find item:',item_name)
                 return False
 
-        self.visible_items_update()
-
         self.sel_item = current_item
-        self.tree_focus(current_item)
         self.tree_item_focused(current_item,can_move=False)
-        self.tree.see(current_item)
-        self.tree.update_idletasks()
+
+        tree=self.tree
+        parent=tree.parent(current_item)
+        while parent:
+            tree.item(parent,open=True)
+            parent=tree.parent(parent)
+
+        tree.selection_set(current_item)
+        self.tree_focus(current_item)
+        self.visible_items_uptodate=False
+        tree.see(current_item)
+        tree.update_idletasks()
+        self.visible_items_update()
         return True
     def close_item(self,item=None):
         self.visible_items_uptodate=False
@@ -1240,7 +1234,7 @@ class GuiRecordsMixin:
                 self_SYMLINK = self.SYMLINK
                 local_bytes_to_str = bytes_to_str
 
-                new_items_values = {}
+                new_items_values = []
 
                 ###############################################
                 record_item,record_name,subpath_list = self.get_item_record(item)
@@ -1284,7 +1278,7 @@ class GuiRecordsMixin:
 
                 self_ico_empty = self.ico_empty
 
-                find_results_indexes = [find_result[3] for find_result in record.find_results]
+                search_results_indexes = [search_result[3] for search_result in record.search_results]
 
                 self_FOUND = self.FOUND
 
@@ -1309,7 +1303,7 @@ class GuiRecordsMixin:
 
                         image = (self_ico_folder_error if size==-1 else self_ico_folder_link if is_symlink or is_bind else self_ico_folder) if is_dir else (self_ico_cd_ok if cd_ok else self_cd_ico_aborted if cd_aborted else self_cd_ico_empty if cd_empty else self_ico_cd_error) if has_cd else self_ico_empty
 
-                        tags=self_SYMLINK if is_symlink or is_bind else self_FOUND if self.any_valid_find_results and child_index in find_results_indexes else ''
+                        tags=self_SYMLINK if is_symlink or is_bind else self_FOUND if self.any_valid_search_results and child_index in search_results_indexes else ''
 
                         cd_index=record.cd_indexes.get(child_index)
                         cd_size=-1
@@ -1331,11 +1325,17 @@ class GuiRecordsMixin:
                         )
                         sort_index = ( dir_code if is_dir else non_dir_code , sort_val_func(values[sort_index_local]) )
 
-                        new_items_values[ ( sort_index,values,entry_name,image,bool(has_files) ) ] = (tags,child_index)
+                        new_items_values.append(
+                            (sort_index,values,entry_name,image,bool(has_files),tags,child_index)
+                        )
 
                     tree_insert = tree.insert
 
-                    for (sort_index,values,entry_name,image,has_files),(tags,child_index) in sorted(new_items_values.items(),key = lambda x : x[0][0],reverse=reverse) :
+                    for sort_index,values,entry_name,image,has_files,tags,child_index in sorted(
+                        new_items_values,
+                        key=lambda item:item[0],
+                        reverse=reverse,
+                    ):
                         new_item=tree_insert(item,'end',iid=None,values=values,open=False,text=entry_name,image=image,tags=tags)
                         self_item_to_data_index[new_item]=child_index
 
@@ -1512,7 +1512,7 @@ class GuiRecordsMixin:
             self.column_sort(self_tree)
 
         if not batch_mode:
-            self.find_clear()
+            self.clear_search_results()
     def update_records_stats(self):
         records_len=len(librer_core.records)
         sum_size=0
@@ -1599,12 +1599,16 @@ class GuiRecordsMixin:
         self.main.clipboard_append(what)
         self.status(STR('Copied to clipboard:') + '"' + str(what) + '"')
     def return_results_tree(self,event=None):
+        if self.search_in_progress or self.block_processing_stack:
+            return 'break'
         if not (item:=self.results_tree.focus()) or item not in self.found_item_to_data:
             return
 
         self.activate_search_result(item)
         return 'break'
     def activate_search_result(self,item):
+        if self.search_in_progress or self.block_processing_stack:
+            return False
         result_data=self.found_item_to_data.get(item)
         if result_data is None:
             return False
@@ -1614,11 +1618,14 @@ class GuiRecordsMixin:
             return False
 
         self.current_record=record
-        self.set_find_result_record_index()
-        self.set_find_result_indexes(subpath_list)
-        self.find_results_close()
+        self.set_search_result_record_index()
+        self.set_search_result_indexes(subpath_list)
+        raise_window_and_keep_visible(self.main)
+        self.tree.focus_set()
         return True
     def double_left_button_results_tree(self,event):
+        if self.search_in_progress or self.block_processing_stack:
+            return 'break'
         if self.results_tree.identify("region", event.x, event.y) != 'heading':
             if item:=self.results_tree.identify('item',event.x,event.y):
                 self.activate_search_result(item)
@@ -1920,9 +1927,13 @@ class GuiRecordsMixin:
                     self.custom_data_preview_requests.put_nowait(request)
                 self.custom_data_preview_pending=True
                 self._schedule_custom_data_preview_poll()
+                if open_dialog:
+                    self.text_custom_data_dialog.activate()
                 return True
 
         self._set_custom_data_preview_content(title,no_data_message)
+        if open_dialog:
+            self.text_custom_data_dialog.activate()
         return False
     def custom_data_preview_selection_changed(self,item):
         if self._custom_data_preview_is_open():

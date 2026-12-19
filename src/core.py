@@ -50,7 +50,8 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
 
         self.records_to_show=deque()
         self.record_header_cache={}
-        self.record_files_mtime_ns={}
+        self.record_files_signature={}
+        self.record_header_cache_needs_rewrite=False
         self.record_files_list=[]
         self.abort_action=False
         self.abort_action_single=False
@@ -74,7 +75,7 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
         self.import_parse_total_bytes=0
         self.search_record_nr=0
 
-        self.find_res_quant = 0
+        self.search_res_quant = 0
         self.records_perc_info = 0
 
         self.records_sorted = []
@@ -112,6 +113,7 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
 
     def _read_record_header_cache(self):
         cache_path=path_join(self.db_dir,RECORD_HEADER_CACHE_FILE)
+        self.record_header_cache_needs_rewrite=False
         if not path_exists(cache_path):
             self.log.debug('record header cache not found')
             return {}
@@ -128,11 +130,14 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                 raise ValueError('unsupported or invalid record header cache')
 
             records={}
+            invalid_entries=0
             for file_name,entry in cache_data['records'].items():
                 if (
                     isinstance(file_name,str)
                     and isinstance(entry,dict)
                     and type(entry.get('mtime_ns')) is int
+                    and type(entry.get('ctime_ns')) is int
+                    and type(entry.get('file_id')) is int
                     and isinstance(entry.get('version'),str)
                     and isinstance(entry.get('header'),dict)
                     and 'header' not in entry['header']
@@ -145,6 +150,8 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                 ):
                     cached_entry={
                         'mtime_ns':entry['mtime_ns'],
+                        'ctime_ns':entry['ctime_ns'],
+                        'file_id':entry['file_id'],
                         'version':entry['version'],
                         'header':entry['header'],
                         'record_size':entry['record_size'],
@@ -152,10 +159,19 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                         'cd_refs':entry['cd_refs'],
                     }
                     records[file_name]=cached_entry
-            self.log.info('read %d record header cache entries',len(records))
+                else:
+                    invalid_entries+=1
+                    self.log.debug('skipping invalid record header cache entry %r',file_name)
+            self.log.info(
+                'read record header cache: %d valid entries, %d invalid entries skipped',
+                len(records),
+                invalid_entries,
+            )
+            self.record_header_cache_needs_rewrite=invalid_entries>0
             return records
         except Exception as e:
-            self.log.warning('cannot read record header cache: %s',e)
+            self.record_header_cache_needs_rewrite=True
+            self.log.warning('cannot read record header cache %s: %s',cache_path,e)
             return {}
 
     def _write_record_header_cache(self):
@@ -165,27 +181,56 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
             candidate_count=len(self.record_header_cache)
             existing_files={file_name for file_name,_ in self.record_files_list}
             records={}
+            pruned_missing_records=0
+            pruned_invalid_entries=0
+            pruned_unavailable_files=0
+            pruned_changed_files=0
             for file_name,entry in self.record_header_cache.items():
+                if file_name not in existing_files:
+                    pruned_missing_records+=1
+                    continue
                 if (
-                    file_name not in existing_files
-                    or not isinstance(entry,dict)
+                    not isinstance(entry,dict)
+                    or type(entry.get('mtime_ns')) is not int
+                    or type(entry.get('ctime_ns')) is not int
+                    or type(entry.get('file_id')) is not int
+                    or not isinstance(entry.get('version'),str)
                     or not isinstance(entry.get('header'),dict)
                     or type(entry.get('record_size')) is not int
+                    or entry['record_size']<0
                     or type(entry.get('cd_size')) is not int
                     or entry['cd_size'] < -1
                     or type(entry.get('cd_refs')) is not int
                     or entry['cd_refs'] < -1
                 ):
+                    pruned_invalid_entries+=1
+                    self.log.debug('pruning invalid record header cache entry %r',file_name)
                     continue
                 try:
                     current_stat=stat(path_join(self.db_dir,file_name))
                 except OSError:
+                    pruned_unavailable_files+=1
+                    self.log.debug('pruning unavailable record header cache entry %s',file_name)
                     continue
-                if (
-                    current_stat.st_mtime_ns==entry['mtime_ns']
-                    and current_stat.st_size==entry['record_size']
-                ):
-                    records[file_name]=entry
+                entry_signature={
+                    key:entry[key]
+                    for key in ('mtime_ns','ctime_ns','file_id','record_size')
+                }
+                current_signature=record_header_cache_stat_data(current_stat)
+                if current_signature!=entry_signature:
+                    pruned_changed_files+=1
+                    changed_fields=tuple(
+                        key
+                        for key in entry_signature
+                        if entry_signature[key]!=current_signature[key]
+                    )
+                    self.log.debug(
+                        'pruning stale record header cache entry %s; changed fields: %s',
+                        file_name,
+                        ', '.join(changed_fields),
+                    )
+                    continue
+                records[file_name]=entry
 
             packed_cache=packb({
                 'records':records,
@@ -202,10 +247,16 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                 cache_file.write(compressed_cache)
             os_replace(temporary_path,cache_path)
             self.record_header_cache=records
+            self.record_header_cache_needs_rewrite=False
             self.log.info(
-                'wrote %d record header cache entries; pruned %d',
+                'wrote record header cache: %d entries; pruned %d '
+                '(missing=%d invalid=%d unavailable=%d changed=%d)',
                 len(records),
                 candidate_count-len(records),
+                pruned_missing_records,
+                pruned_invalid_entries,
+                pruned_unavailable_files,
+                pruned_changed_files,
             )
             debug_cache_enabled=environ.get(
                 'LIBRER_SAVE_DIAGNOSTIC_ARCHIVES',
@@ -242,20 +293,28 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                             os_remove(json_temporary_path)
                         except OSError:
                             pass
-                    self.log.warning('cannot write readable record header cache: %s',json_error)
+                    self.log.warning(
+                        'cannot write readable record header cache %s: %s',
+                        json_cache_path,
+                        json_error,
+                    )
         except Exception as e:
             if temporary_path:
                 try:
                     os_remove(temporary_path)
                 except OSError:
                     pass
-            self.log.warning('cannot write record header cache: %s',e)
+            self.log.warning('cannot write record header cache %s: %s',cache_path,e)
 
     def _cache_record_header(self,record,persist=True):
         try:
             record_stat=stat(record.file_path)
         except OSError as e:
-            self.log.warning('cannot stat imported record for header cache: %s',e)
+            self.log.warning('cannot stat record for header cache %s: %s',record.file_path,e)
+            self.record_header_cache.pop(record.file_name,None)
+            self.record_files_signature.pop(record.file_name,None)
+            if persist:
+                self._write_record_header_cache()
             return False
 
         file_name=record.file_name
@@ -263,15 +322,25 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
         file_sizes=dict(self.record_files_list)
         file_sizes[file_name]=record_stat.st_size
         self.record_files_list=sorted(file_sizes.items())
-        self.record_files_mtime_ns[file_name]=record_stat.st_mtime_ns
-        cached_header_data=record_header_cache_data(record)
+        self.record_files_signature[file_name]=record_header_cache_stat_data(record_stat)
+        try:
+            cached_header_data=record_header_cache_data(record)
+        except Exception as cache_error:
+            self.log.warning(
+                'cannot build record header cache entry for %s: %s',
+                file_name,
+                cache_error,
+            )
+            self.record_header_cache.pop(file_name,None)
+            if persist:
+                self._write_record_header_cache()
+            return False
         self.record_header_cache[file_name]={
-            'mtime_ns':record_stat.st_mtime_ns,
+            **record_header_cache_stat_data(record_stat),
             'version':record.header.data_format_version,
             **cached_header_data,
-            'record_size':record_stat.st_size,
         }
-        self.log.info('updated record header cache for %s',file_name)
+        self.log.debug('updated in-memory record header cache for %s',file_name)
         if persist:
             self._write_record_header_cache()
         return True
@@ -279,7 +348,7 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
     def _remove_record_header_cache(self,file_name,persist=True):
         had_entry=file_name in self.record_header_cache
         self.record_header_cache.pop(file_name,None)
-        self.record_files_mtime_ns.pop(file_name,None)
+        self.record_files_signature.pop(file_name,None)
         self.record_files_list=[
             (cached_name,size)
             for cached_name,size in self.record_files_list
@@ -574,7 +643,7 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
             with scandir(self.db_dir) as res:
                 size_sum=0
                 self.record_files_list=[]
-                self.record_files_mtime_ns={}
+                self.record_files_signature={}
                 self_record_files_list_append=self.record_files_list.append
                 for entry in res:
                     filename = entry.name
@@ -584,29 +653,63 @@ class LibrerCore(LibrerCoreImportDataMixin, LibrerCoreImportMixin, LibrerCoreRec
                             stat_res = stat(entry)
                             size = int(stat_res.st_size)
                         except Exception as e:
-                            print('record stat error:%s' % e )
+                            self.log.warning('record stat error for %s: %s',filename,e)
                             continue
 
                         size_sum+=size
                         self_record_files_list_append( (filename,size) )
-                        self.record_files_mtime_ns[filename]=stat_res.st_mtime_ns
+                        self.record_files_signature[filename]=record_header_cache_stat_data(stat_res)
                 quant_sum=len(self.record_files_list)
             cached_records=self._read_record_header_cache()
-            self.record_header_cache={
-                file_name:entry
-                for file_name,entry in cached_records.items()
-                if (
-                    file_name in self.record_files_mtime_ns
-                    and entry['mtime_ns']==self.record_files_mtime_ns[file_name]
-                )
-            }
+            valid_cached_records={}
+            missing_record_entries=0
+            changed_record_entries=0
+            for file_name,entry in cached_records.items():
+                current_signature=self.record_files_signature.get(file_name)
+                if current_signature is None:
+                    missing_record_entries+=1
+                    self.log.debug(
+                        'discarding record header cache entry for missing record %s',
+                        file_name,
+                    )
+                elif {
+                    key:entry[key]
+                    for key in ('mtime_ns','ctime_ns','file_id','record_size')
+                }!=current_signature:
+                    changed_record_entries+=1
+                    entry_signature={
+                        key:entry[key]
+                        for key in ('mtime_ns','ctime_ns','file_id','record_size')
+                    }
+                    changed_fields=tuple(
+                        key
+                        for key in entry_signature
+                        if entry_signature[key]!=current_signature[key]
+                    )
+                    self.log.debug(
+                        'discarding stale record header cache entry %s; changed fields: %s',
+                        file_name,
+                        ', '.join(changed_fields),
+                    )
+                else:
+                    valid_cached_records[file_name]=entry
+            self.record_header_cache=valid_cached_records
+            stale_cache_entries=len(cached_records)-len(valid_cached_records)
             self.log.info(
-                'record header cache validation: %d hits, %d misses, %d stale entries',
-                len(self.record_header_cache),
-                quant_sum-len(self.record_header_cache),
-                len(cached_records)-len(self.record_header_cache),
+                'record header cache validation: %d valid entries; %d stale '
+                '(%d missing records, %d changed records); %d of %d records '
+                'need a header read',
+                len(valid_cached_records),
+                len(cached_records)-len(valid_cached_records),
+                missing_record_entries,
+                changed_record_entries,
+                quant_sum-len(valid_cached_records),
+                quant_sum,
             )
-            if not self.record_files_list:
+            if stale_cache_entries or self.record_header_cache_needs_rewrite:
+                self.log.info('persisting record header cache cleanup before record loading')
+                self._write_record_header_cache()
+            elif not self.record_files_list:
                 self._write_record_header_cache()
             return (quant_sum,size_sum)
         except Exception as e:

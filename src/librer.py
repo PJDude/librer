@@ -65,7 +65,35 @@ def fixed_width_font(widget):
     except Exception:
         return 'TkDefaultFont'
 
-def courier_font(widget=None):
+ABOUT_LICENSE_FONT_ENV='LIBRER_ABOUT_LICENSE_FONT'
+
+def about_license_font(widget=None):
+    requested_font=environ.get(ABOUT_LICENSE_FONT_ENV,'').strip()
+    fallback_font='Berlin Sans FB' if os_name=='nt' else 'Courier'
+    candidates=[]
+    if requested_font:
+        candidates.append(requested_font)
+    candidates.append(fallback_font)
+    if fallback_font.casefold()!='courier':
+        candidates.append('Courier')
+
+    available_fonts=None
+    try:
+        available_fonts={
+            family.casefold():family
+            for family in tk_font.families(root=widget)
+        }
+    except Exception:
+        pass
+
+    if available_fonts is None:
+        return fallback_font
+
+    for candidate in candidates:
+        available_font=available_fonts.get(candidate.casefold())
+        if available_font:
+            return available_font
+
     return 'Courier'
 
 def preferred_fixed_width_font():
@@ -130,30 +158,30 @@ CFG_KEY_SINGLE_DEVICE = 'single_device'
 CFG_KEY_DEFAULT_COMPRESSION_LEVEL = 'default_compression_level'
 CFG_KEY_MAX_SUBPROCESSES = 'max_subprocesses'
 
-CFG_KEY_find_size_min = 'find_size_min'
-CFG_KEY_find_size_max = 'find_size_max'
+CFG_KEY_search_size_min = 'search_size_min'
+CFG_KEY_search_size_max = 'search_size_max'
 
-CFG_KEY_find_modtime_min = 'find_modtime_min'
-CFG_KEY_find_modtime_max = 'find_modtime_max'
+CFG_KEY_search_modtime_min = 'search_modtime_min'
+CFG_KEY_search_modtime_max = 'search_modtime_max'
 
-CFG_KEY_find_range_all = 'find_range_all'
-CFG_KEY_type_folders = 'find_type_folders'
-CFG_KEY_type_files = 'find_type_files'
-CFG_KEY_find_cd_search_kind = 'find_cd_search_kind'
-CFG_KEY_find_filename_search_kind = 'find_filename_search_kind'
+CFG_KEY_search_range_all = 'search_range_all'
+CFG_KEY_SEARCH_TYPE_FOLDERS = 'search_type_folders'
+CFG_KEY_SEARCH_TYPE_FILES = 'search_type_files'
+CFG_KEY_search_cd_search_kind = 'search_cd_search_kind'
+CFG_KEY_search_filename_search_kind = 'search_filename_search_kind'
 
-CFG_KEY_find_name_regexp = 'find_name_regexp'
-CFG_KEY_find_name_glob = 'find_name_glob'
-CFG_KEY_find_name_fuzz = 'find_name_fuzz'
-CFG_KEY_find_name_case_sens = 'name_case_sens'
+CFG_KEY_search_name_regexp = 'search_name_regexp'
+CFG_KEY_search_name_glob = 'search_name_glob'
+CFG_KEY_search_name_fuzz = 'search_name_fuzz'
+CFG_KEY_search_name_case_sens = 'search_name_case_sens'
 
-CFG_KEY_find_cd_regexp = 'find_cd_regexp'
-CFG_KEY_find_cd_glob = 'find_cd_glob'
-CFG_KEY_find_cd_fuzz = 'find_cd_fuzz'
-CFG_KEY_find_cd_case_sens = 'cd_case_sens'
+CFG_KEY_search_cd_regexp = 'search_cd_regexp'
+CFG_KEY_search_cd_glob = 'search_cd_glob'
+CFG_KEY_search_cd_fuzz = 'search_cd_fuzz'
+CFG_KEY_search_cd_case_sens = 'search_cd_case_sens'
 
-CFG_KEY_filename_fuzzy_threshold = 'filename_fuzzy_threshold'
-CFG_KEY_cd_fuzzy_threshold = 'cd_fuzzy_threshold'
+CFG_KEY_SEARCH_FILENAME_FUZZY_THRESHOLD = 'search_filename_fuzzy_threshold'
+CFG_KEY_SEARCH_CD_FUZZY_THRESHOLD = 'search_cd_fuzzy_threshold'
 
 CFG_KEY_SEARCH_TXT_STRING = 'search_txt_string'
 CFG_KEY_SEARCH_TXT_CS = 'search_txt_cs'
@@ -164,6 +192,9 @@ CFG_last_dir = 'last_dir'
 CFG_geometry = 'geometry'
 CFG_geometry_search = 'geometry_search'
 CFG_DIALOG_GEOMETRIES = 'dialog_geometries'
+CFG_KEY_SHOW_SEARCH_DIALOG = 'show_search_dialog'
+CFG_KEY_SHOW_SEARCH_RESULTS_DIALOG = 'show_search_results_dialog'
+CFG_KEY_SHOW_CUSTOM_DATA_DIALOG = 'show_custom_data_dialog'
 CFG_SORTING = 'sorting'
 CFG_SORTING_RESULTS = 'sorting_results'
 CFG_KEY_SHOW_TOOLTIPS_INFO = 'show_tooltips_info'
@@ -179,9 +210,11 @@ CFG_KEY_column_scan_path = 'column_scan_path'
 CFG_KEY_column_cd_size = 'column_cd_size'
 CFG_KEY_column_cd_refs = 'column_cd_refs'
 CFG_KEY_column_fs_items = 'column_fs_items'
-CFG_KEY_select_found = 'select_found'
+CFG_KEY_SELECT_SEARCH_RESULT = 'select_search_result'
 CFG_KEY_after_action = 'after_search'
 CFG_KEY_expand_search_results = 'expand_search_results'
+CFG_KEY_SEARCH_RESULTS_COLUMN_SIZE = 'search_results_column_size'
+CFG_KEY_SEARCH_RESULTS_COLUMN_TIME = 'search_results_column_time'
 
 cfg_defaults={
     CFG_THEME:'Vista' if windows else 'Clam',
@@ -191,30 +224,30 @@ cfg_defaults={
     CFG_KEY_DEFAULT_COMPRESSION_LEVEL:9,
     CFG_KEY_MAX_SUBPROCESSES:min(4,max(1,cpu_count() or 1)),
 
-    CFG_KEY_find_range_all:False,
-    CFG_KEY_type_folders:True,
-    CFG_KEY_type_files:True,
-    CFG_KEY_find_filename_search_kind:'dont',
-    CFG_KEY_find_cd_search_kind:'dont',
+    CFG_KEY_search_range_all:False,
+    CFG_KEY_SEARCH_TYPE_FOLDERS:True,
+    CFG_KEY_SEARCH_TYPE_FILES:True,
+    CFG_KEY_search_filename_search_kind:'dont',
+    CFG_KEY_search_cd_search_kind:'dont',
 
-    CFG_KEY_find_size_min:'',
-    CFG_KEY_find_size_max:'',
+    CFG_KEY_search_size_min:'',
+    CFG_KEY_search_size_max:'',
 
-    CFG_KEY_find_modtime_min:'',
-    CFG_KEY_find_modtime_max:'',
+    CFG_KEY_search_modtime_min:'',
+    CFG_KEY_search_modtime_max:'',
 
-    CFG_KEY_find_name_regexp:'',
-    CFG_KEY_find_name_glob:'',
-    CFG_KEY_find_name_fuzz:'',
-    CFG_KEY_find_name_case_sens:not windows,
+    CFG_KEY_search_name_regexp:'',
+    CFG_KEY_search_name_glob:'',
+    CFG_KEY_search_name_fuzz:'',
+    CFG_KEY_search_name_case_sens:not windows,
 
-    CFG_KEY_find_cd_regexp:'',
-    CFG_KEY_find_cd_glob:'',
-    CFG_KEY_find_cd_fuzz:'',
-    CFG_KEY_find_cd_case_sens:False,
+    CFG_KEY_search_cd_regexp:'',
+    CFG_KEY_search_cd_glob:'',
+    CFG_KEY_search_cd_fuzz:'',
+    CFG_KEY_search_cd_case_sens:False,
 
-    CFG_KEY_filename_fuzzy_threshold:'0.95',
-    CFG_KEY_cd_fuzzy_threshold:'0.95',
+    CFG_KEY_SEARCH_FILENAME_FUZZY_THRESHOLD:'0.95',
+    CFG_KEY_SEARCH_CD_FUZZY_THRESHOLD:'0.95',
 
     CFG_KEY_SEARCH_TXT_STRING:'',
     CFG_KEY_SEARCH_TXT_CS:False,
@@ -224,6 +257,9 @@ cfg_defaults={
     CFG_geometry:'',
     CFG_geometry_search:'',
     CFG_DIALOG_GEOMETRIES:{},
+    CFG_KEY_SHOW_SEARCH_DIALOG:False,
+    CFG_KEY_SHOW_SEARCH_RESULTS_DIALOG:False,
+    CFG_KEY_SHOW_CUSTOM_DATA_DIALOG:False,
     CFG_KEY_SHOW_TOOLTIPS_HELP:True,
     CFG_KEY_SHOW_TOOLTIPS_INFO:True,
     CFG_KEY_groups_collapse:True,
@@ -237,9 +273,11 @@ cfg_defaults={
     CFG_KEY_column_cd_size:False,
     CFG_KEY_column_cd_refs:False,
     CFG_KEY_column_fs_items:False,
-    CFG_KEY_select_found:False,
+    CFG_KEY_SELECT_SEARCH_RESULT:False,
     CFG_KEY_after_action:1,
-    CFG_KEY_expand_search_results:True
+    CFG_KEY_expand_search_results:True,
+    CFG_KEY_SEARCH_RESULTS_COLUMN_SIZE:True,
+    CFG_KEY_SEARCH_RESULTS_COLUMN_TIME:True,
 }
 
 HOMEPAGE='https://github.com/PJDude/librer'
@@ -268,6 +306,55 @@ class Config:
             raise ValueError('configuration must be a JSON object')
         if any(not isinstance(key,str) for key in data):
             raise ValueError('configuration keys must be strings')
+
+        # Migrate persisted keys from versions that named this feature "find".
+        legacy_search_keys={
+            'find_size_min':'search_size_min',
+            'find_size_max':'search_size_max',
+            'find_modtime_min':'search_modtime_min',
+            'find_modtime_max':'search_modtime_max',
+            'find_range_all':'search_range_all',
+            'find_type_folders':'search_type_folders',
+            'find_type_files':'search_type_files',
+            'find_cd_search_kind':'search_cd_search_kind',
+            'find_filename_search_kind':'search_filename_search_kind',
+            'find_name_regexp':'search_name_regexp',
+            'find_name_glob':'search_name_glob',
+            'find_name_fuzz':'search_name_fuzz',
+            'name_case_sens':'search_name_case_sens',
+            'find_cd_regexp':'search_cd_regexp',
+            'find_cd_glob':'search_cd_glob',
+            'find_cd_fuzz':'search_cd_fuzz',
+            'cd_case_sens':'search_cd_case_sens',
+            'filename_fuzzy_threshold':'search_filename_fuzzy_threshold',
+            'cd_fuzzy_threshold':'search_cd_fuzzy_threshold',
+            'select_found':'select_search_result',
+            'show_find_dialog':'show_search_dialog',
+        }
+        for legacy_key,search_key in legacy_search_keys.items():
+            if legacy_key in data:
+                data.setdefault(search_key,data.pop(legacy_key))
+
+        geometry_map=data.get(CFG_DIALOG_GEOMETRIES)
+        if isinstance(geometry_map,dict):
+            # Keep saved dialog sizes when renaming the search dialogs.
+            legacy_geometry_keys={
+                'progress_find':'progress_search',
+                'info_find':'info_search',
+                'text_find':'text_search',
+                'results_find':'results_search',
+            }
+            if 'find' in geometry_map:
+                legacy_geometry=geometry_map.pop('find')
+                if 'search_dialog' not in geometry_map:
+                    if isinstance(legacy_geometry,str):
+                        saved_width,separator,dimensions=legacy_geometry.partition('x')
+                        if separator and saved_width.isdecimal() and int(saved_width)<=800:
+                            legacy_geometry=f'720x{dimensions}'
+                    geometry_map['search_dialog']=legacy_geometry
+            for legacy_key,search_key in legacy_geometry_keys.items():
+                if legacy_key in geometry_map:
+                    geometry_map.setdefault(search_key,geometry_map.pop(legacy_key))
         return data
 
     def write(self):
@@ -457,6 +544,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         signal(SIGINT, lambda a, k : self.handle_sigint())
 
         self.main_locked_by_child=None
+        self.search_in_progress=False
         ####################################################################
 
         if TkVersion<9.0:
@@ -528,7 +616,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self.ico_left = self_ico['left']
         self.ico_right = self_ico['right']
 
-        self.ico_find = self_ico['find']
+        self.ico_search = self_ico['search']
         self.ico_start = self_ico['start']
         self.ico_stop = self_ico['stop']
         self.ico_abort = self_ico['abort']
@@ -752,12 +840,12 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self.status_info.bind("<ButtonPress-1>", lambda event : self.clip_copy_full_path_with_file() )
         self.widget_tooltip(self.status_info,STR('Click to copy full path'))
 
-        self.find_toolbar_tooltip = lambda message : self.widget_tooltip(
-            self.toolbar_buttons['find'],
+        self.search_toolbar_tooltip = lambda message : self.widget_tooltip(
+            self.toolbar_buttons['search'],
             f'{message}\nCtrl+F',
             False,
         )
-        self.find_toolbar_tooltip_default = STR('No search results\nClick to open find dialog.')
+        self.search_toolbar_tooltip_default = STR('No search results\nClick to open search dialog.')
 
         ##############################################################################
         tree = self.tree = Treeview(self_main,takefocus=True,show=('tree','headings') )
@@ -887,11 +975,11 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
                 self_file_cascade_add_command(label = STR('Import "Cathy" data ...'), command = self.record_import_caf,image = self.ico_empty,compound='left')
                 self_file_cascade_add_command(label = STR('Import "VVV" csv ...'), command = self.record_import_vvv,image = self.ico_empty,compound='left')
                 self_file_cascade_add_separator()
-                self_file_cascade_add_command(label = STR('Find ...'),command = self.finder_wrapper_show, accelerator="Ctrl+F",image = self.ico_find,compound='left',state = 'normal' if librer_core.records else 'disabled')
+                self_file_cascade_add_command(label = STR('Search ...'),command = self.show_search_dialog, accelerator="Ctrl+F",image = self.ico_search,compound='left',state = 'normal' if librer_core.records else 'disabled')
                 self_file_cascade_add_separator()
                 self_file_cascade_add_command(label = STR('Settings ...'),command = self.settings_show, accelerator="F12",image = self.ico_empty,compound='left',state = 'normal')
                 self_file_cascade_add_separator()
-                self_file_cascade_add_command(label = STR('Clear Search Results'),command = self.find_clear, image = self.ico_empty,compound='left',state = 'normal' if self.any_valid_find_results else 'disabled')
+                self_file_cascade_add_command(label = STR('Clear Search Results'),command = self.clear_search_results, image = self.ico_empty,compound='left',state = 'normal' if self.any_valid_search_results else 'disabled')
                 self_file_cascade_add_separator()
                 self_file_cascade_add_command(label = STR('Exit'),command = self.exit,image = self_ico['exit'],compound='left')
 
@@ -932,8 +1020,8 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         add_toolbar_button('import',self.ico_record_import,'Import record ...',self.record_import,shortcut='Ctrl+I')
         add_toolbar_button('new_group',self.ico_group_new,'New group ...',self.new_group,shortcut='F7')
         add_toolbar_button('assign_group',self.ico_group_assign,'Assign record to group ...',self.assign_to_group,shortcut='F6')
-        add_toolbar_button('find',self.ico_find,'Find ...',self.finder_wrapper_show)
-        self.find_toolbar_tooltip(self.find_toolbar_tooltip_default)
+        add_toolbar_button('search',self.ico_search,'Search ...',self.show_search_dialog)
+        self.search_toolbar_tooltip(self.search_toolbar_tooltip_default)
 
         # Pack from right to left so the visual order is About, License, Settings.
         add_toolbar_button('settings',self_ico['settings'],'Settings ...',self.settings_show,side='right',shortcut='F12')
@@ -1232,42 +1320,52 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         # Tk already dismisses posted menus when the user clicks elsewhere.
         self_main_bind("<FocusIn>",lambda event : self.focusin() )
 
-        self_main_bind('<KeyPress-F1>', lambda event : self.get_about_dialog().show())
-        self_main_bind('<Control-n>', lambda event : self.scan_dialog_show())
-        self_main_bind('<Control-N>', lambda event : self.scan_dialog_show())
+        bind_app_shortcut=self.bind_app_shortcut
+        bind_app_shortcut('<KeyPress-F1>',lambda : self.get_about_dialog().show())
+        bind_app_shortcut('<Control-n>',self.scan_dialog_show)
+        bind_app_shortcut('<Control-N>',self.scan_dialog_show)
 
-        self_main_bind('<Control-f>', lambda event : self.finder_wrapper_show())
-        self_main_bind('<Control-F>', lambda event : self.finder_wrapper_show())
+        bind_app_shortcut('<Control-f>',self.show_search_dialog)
+        bind_app_shortcut('<Control-F>',self.show_search_dialog)
 
-        self_main_bind('<Control-e>', lambda event : self.record_export())
-        self_main_bind('<Control-E>', lambda event : self.record_export())
+        bind_app_shortcut('<Control-e>',self.record_export)
+        bind_app_shortcut('<Control-E>',self.record_export)
 
-        self_main_bind('<Control-i>', lambda event : self.record_import())
-        self_main_bind('<Control-I>', lambda event : self.record_import())
+        bind_app_shortcut('<Control-i>',self.record_import)
+        bind_app_shortcut('<Control-I>',self.record_import)
 
-        self_main_bind('<Control-c>', lambda event : self.clip_copy_full_path_with_file())
-        self_main_bind('<Control-C>', lambda event : self.clip_copy_full_path_with_file())
+        bind_app_shortcut(
+            '<Control-c>',self.clip_copy_full_path_with_file,
+            ignore_text_input=True,
+        )
+        bind_app_shortcut(
+            '<Control-C>',self.clip_copy_full_path_with_file,
+            ignore_text_input=True,
+        )
 
         #self_main_bind('<Alt-Return>', lambda event : self.record_info())
         #self_main_bind('<Return>', lambda event : self.show_customdata())
 
-        self_main_bind('<KeyPress-Delete>', lambda event : self.delete_action())
-        self_main_bind('<F8>', lambda event : self.delete_action() )
+        bind_app_shortcut('<KeyPress-Delete>',self.delete_action,ignore_text_input=True)
+        bind_app_shortcut('<F8>',self.delete_action)
 
-        self_main_bind('<F7>', lambda event : self.new_group())
+        bind_app_shortcut('<F7>',self.new_group)
 
-        self_main_bind('<F6>', lambda event : self.assign_to_group() )
-        self_main_bind('<F5>', lambda event : self.record_repack() )
+        bind_app_shortcut('<F6>',self.assign_to_group)
+        bind_app_shortcut('<F5>',self.record_repack)
 
-        self_main_bind('<F3>', lambda event : self.find_next() )
-        self_main_bind('<F12>', lambda event : self.settings_show() )
+        bind_app_shortcut('<F3>',self.select_next_search_result)
+        bind_app_shortcut('<F12>',self.settings_show)
 
-        self_main_bind('<Shift-F3>', lambda event : self.find_prev())
+        bind_app_shortcut('<Shift-F3>',self.select_previous_search_result)
 
-        self_main_bind('<F2>', lambda event : self.alias_name() )
+        bind_app_shortcut('<F2>',self.alias_name)
 
-        self_main_bind('<BackSpace>', lambda event : self.unload_record())
-        self_main_bind('<Control-BackSpace>', lambda event : self.unload_all_recods())
+        bind_app_shortcut('<BackSpace>',self.unload_record,ignore_text_input=True)
+        bind_app_shortcut(
+            '<Control-BackSpace>',self.unload_all_recods,
+            ignore_text_input=True,
+        )
 
         self_main.bind_class('TEntry', '<Control-a>', self.select_all)
         self_main.bind_class('TEntry', '<Control-A>', self.select_all)
@@ -1275,8 +1373,8 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         gc_collect()
         gc_enable()
 
-        self.any_valid_find_results = False
-        self.external_find_params_change=True
+        self.any_valid_search_results = False
+        self.external_search_params_change=True
 
         self.temp_dir = mkdtemp()
         l_info(f'{self.temp_dir=}')
@@ -1286,6 +1384,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self.tree_configure()
 
         self.main.after_idle(self.get_scan_dialog)
+        self.main.after_idle(self.restore_modeless_dialogs)
         self_main.mainloop()
 
     path_is_dropped=False
@@ -1326,7 +1425,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
     progress_dialog_on_main_created = False
 
-    progress_dialog_on_find_created = False
+    progress_dialog_on_search_created = False
 
 
     repack_dialog_created = False
@@ -1348,7 +1447,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     settings_dialog_created = False
 
 
-    find_dialog_created = False
+    search_dialog_created = False
 
     search_results_dialog_created = False
 
@@ -1381,17 +1480,17 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
         #self.main.destroy()
 
-    any_valid_find_results=False
+    any_valid_search_results=False
 
-    find_params_changed=True
+    search_params_changed=True
 
 
     found_item_to_data={}
 
 
-    all_records_find_results_sum=0
-    all_records_find_results_can_show=False
-    find_results_info=''
+    all_records_search_results_sum=0
+    all_records_search_results_can_show=False
+    search_results_info=''
 
     #@restore_status_line
 
@@ -1444,10 +1543,10 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
     scanning_in_progress=False
 
 
-    find_result_record_index = 0
-    find_result_navigation_current = None
-    find_result_navigation_order = None
-    find_result_navigation_sort = None
+    search_result_record_index = 0
+    search_result_navigation_current = None
+    search_result_navigation_order = None
+    search_result_navigation_sort = None
 
 
         #self.tree.update()

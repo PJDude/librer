@@ -321,34 +321,42 @@ class LibrerCoreSearchMixin:
 
         return True
 
-    def find_items_in_records(self,
+    def search_items_in_records(self,
             temp_dir,
             #range_par,
             records_to_process_par,
             size_min,size_max,
             t_min,t_max,
-            find_filename_search_kind,name_expr,name_case_sens,
-            find_cd_search_kind,cd_expr,cd_case_sens,
+            search_filename_search_kind,name_expr,name_case_sens,
+            search_cd_search_kind,cd_expr,cd_case_sens,
             filename_fuzzy_threshold,cd_fuzzy_threshold,
             type_folders,type_files,max_subprocesses=None):
 
         self.total_search_progress = 0
 
-        self.log.info(f'find_items_in_records:{size_min},{size_max},{find_filename_search_kind},{name_expr},{name_case_sens},{find_cd_search_kind},{cd_expr},{cd_case_sens},{filename_fuzzy_threshold},{cd_fuzzy_threshold},{type_folders},{type_files}')
+        self.log.info(f'search_items_in_records:{size_min},{size_max},{search_filename_search_kind},{name_expr},{name_case_sens},{search_cd_search_kind},{cd_expr},{cd_case_sens},{filename_fuzzy_threshold},{cd_fuzzy_threshold},{type_folders},{type_files}')
 
-        self.find_results_clean()
-        records_to_process = sorted(records_to_process_par,reverse = True,key = lambda x : x.header.quant_files)
+        self.search_results_clean()
+        def record_file_size(record):
+            size=getattr(record.header,'record_size',-1)
+            return size if type(size) is int and size>=0 else 0
+
+        records_to_process = sorted(
+            records_to_process_par,
+            reverse=True,
+            key=record_file_size,
+        )
         params = {"size_min":size_min,"size_max":size_max,
             "t_min":t_min,"t_max":t_max,
-            "find_filename_search_kind":find_filename_search_kind,"name_expr":name_expr,"name_case_sens":name_case_sens,
-            "find_cd_search_kind":find_cd_search_kind,"cd_expr":cd_expr,"cd_case_sens":cd_case_sens,
+            "search_filename_search_kind":search_filename_search_kind,"name_expr":name_expr,"name_case_sens":name_case_sens,
+            "search_cd_search_kind":search_cd_search_kind,"cd_expr":cd_expr,"cd_case_sens":cd_case_sens,
             "filename_fuzzy_threshold":filename_fuzzy_threshold,"cd_fuzzy_threshold":cd_fuzzy_threshold,"type_folders":type_folders,"type_files":type_files}
-        self.find_res_quant=0
+        self.search_res_quant=0
         self.search_record_nr=0
         self.abort_action = False
         for record in records_to_process:
             record.abort_action = False
-            record.find_results_clean()
+            record.search_results_clean()
 
         records_to_process_len=len(records_to_process)
         self.records_perc_info=0
@@ -369,7 +377,7 @@ class LibrerCoreSearchMixin:
         worker_count=min(max_processes,records_to_process_len)
 
         shards=[[] for _ in range(worker_count)]
-        shard_sizes=[0]*worker_count
+        shard_file_sizes=[0]*worker_count
         expected_progress={}
         records_by_path={}
         for record in records_to_process:
@@ -377,16 +385,27 @@ class LibrerCoreSearchMixin:
             records_by_path[record_path]=record
             expected=record.header.quant_files+record.header.quant_folders
             expected_progress[record_path]=max(0,int(expected))
-            shard_index=min(range(worker_count),key=shard_sizes.__getitem__)
+            shard_index=min(range(worker_count),key=shard_file_sizes.__getitem__)
             shards[shard_index].append(record_path)
-            shard_sizes[shard_index]+=expected_progress[record_path]
+            shard_file_sizes[shard_index]+=record_file_size(record)
 
         search_params=dict(params)
         result_sets={record_path:set() for record_path in records_by_path}
+        result_set_add_by_path={
+            record_path:results.add
+            for record_path,results in result_sets.items()
+        }
         progress_by_record={record_path:0 for record_path in records_by_path}
+        search_results_append_by_path={
+            record_path:record.search_results.append
+            for record_path,record in records_by_path.items()
+        }
         completed_records=set()
+        completed_records_add=completed_records.add
         errors_by_record={}
+        errors_by_record_setdefault=errors_by_record.setdefault
         errors=[]
+        errors_append=errors.append
         lock=Lock()
         workers=[]
 
@@ -403,7 +422,7 @@ class LibrerCoreSearchMixin:
 
         def update_progress_locked():
             self.total_search_progress=sum(progress_by_record.values())
-            self.find_res_quant=sum(len(results) for results in result_sets.values())
+            self.search_res_quant=sum(len(results) for results in result_sets.values())
             self.search_record_nr=len(completed_records)
             self.records_perc_info=(
                 len(completed_records)*100.0/records_to_process_len
@@ -411,24 +430,27 @@ class LibrerCoreSearchMixin:
 
         def add_error(message):
             with lock:
-                errors.append(str(message))
+                errors_append(str(message))
                 self.search_errors=list(errors)
                 self.info_line=f'Search errors: {len(errors)}'
-            self.log.error('find_items_in_records: %s',message)
+            self.log.error('search_items_in_records: %s',message)
 
         def handle_event(event,assigned_paths):
-            if not isinstance(event,dict) or event.get('protocol')!=1:
+            if not isinstance(event,dict):
                 raise ValueError(f'invalid search event: {event!r}')
-            event_type=event.get('type')
+            event_get=event.get
+            if event_get('protocol')!=1:
+                raise ValueError(f'invalid search event: {event!r}')
+            event_type=event_get('type')
             if event_type in ('error','done'):
                 if event_type=='error':
-                    add_error(event.get('message','record subprocess error'))
-                elif not event.get('success') and not event.get('aborted'):
+                    add_error(event_get('message','record subprocess error'))
+                elif not event_get('success') and not event_get('aborted'):
                     if not any(path in errors_by_record for path in assigned_paths):
                         add_error(f'search subprocess reported failure for {assigned_paths!r}')
                 return
 
-            record_value=event.get('record')
+            record_value=event_get('record')
             if not isinstance(record_value,str):
                 raise ValueError(f'{event_type} event has no record path')
             record_path=abspath(record_value)
@@ -438,7 +460,7 @@ class LibrerCoreSearchMixin:
             if event_type=='record-start':
                 return
             if event_type=='progress':
-                current=event.get('current')
+                current=event_get('current')
                 if isinstance(current,bool) or not isinstance(current,int) or current<0:
                     raise ValueError(f'invalid progress value for {record_value!r}')
                 expected=expected_progress[record_path]
@@ -447,10 +469,10 @@ class LibrerCoreSearchMixin:
                     update_progress_locked()
                 return
             if event_type=='result':
-                index=event.get('index')
-                size=event.get('size')
-                mtime=event.get('mtime')
-                path_tuple=event.get('path')
+                index=event_get('index')
+                size=event_get('size')
+                mtime=event_get('mtime')
+                path_tuple=event_get('path')
                 if (
                     isinstance(index,bool) or not isinstance(index,int)
                     or isinstance(size,bool) or not isinstance(size,int)
@@ -462,29 +484,29 @@ class LibrerCoreSearchMixin:
                 result=(tuple(path_tuple),size,mtime,index)
                 with lock:
                     if result not in result_sets[record_path]:
-                        result_sets[record_path].add(result)
-                        records_by_path[record_path].find_results.append(result)
+                        result_set_add_by_path[record_path](result)
+                        search_results_append_by_path[record_path](result)
                     update_progress_locked()
                 return
             if event_type=='record-error':
-                message=event.get('message','record search failed')
-                errors_by_record.setdefault(record_path,[]).append(str(message))
+                message=event_get('message','record search failed')
+                errors_by_record_setdefault(record_path,[]).append(str(message))
                 add_error(f'{record_value}: {message}')
                 return
             if event_type=='record-done':
                 with lock:
-                    completed_records.add(record_path)
+                    completed_records_add(record_path)
                     expected=expected_progress[record_path]
-                    if event.get('success') and not event.get('aborted'):
+                    if event_get('success') and not event_get('aborted'):
                         progress_by_record[record_path]=expected
                     if (
-                        not event.get('success')
-                        and not event.get('aborted')
+                        not event_get('success')
+                        and not event_get('aborted')
                         and record_path not in errors_by_record
                     ):
-                        message=event.get('message') or 'record search did not complete'
-                        errors_by_record.setdefault(record_path,[]).append(str(message))
-                        errors.append(f'{record_value}: {message}')
+                        message=event_get('message') or 'record search did not complete'
+                        errors_by_record_setdefault(record_path,[]).append(str(message))
+                        errors_append(f'{record_value}: {message}')
                         self.search_errors=list(errors)
                     update_progress_locked()
                 return
@@ -558,18 +580,18 @@ class LibrerCoreSearchMixin:
                     if record_path not in completed_records:
                         message='search subprocess ended before record completion'
                         with lock:
-                            completed_records.add(record_path)
+                            completed_records_add(record_path)
                             if record_path not in errors_by_record:
-                                errors_by_record.setdefault(record_path,[]).append(message)
-                                errors.append(f'{record_path}: {message}')
+                                errors_by_record_setdefault(record_path,[]).append(message)
+                                errors_append(f'{record_path}: {message}')
                                 self.search_errors=list(errors)
                             update_progress_locked()
             except Exception as worker_error:
                 add_error(f'search worker failed for {worker["records"]!r}: {worker_error}')
                 for record_path in worker['records']:
                     with lock:
-                        completed_records.add(record_path)
-                        errors_by_record.setdefault(record_path,[]).append(str(worker_error))
+                        completed_records_add(record_path)
+                        errors_by_record_setdefault(record_path,[]).append(str(worker_error))
                         update_progress_locked()
             finally:
                 if process is not None:
@@ -602,8 +624,8 @@ class LibrerCoreSearchMixin:
                     add_error(message)
                     with lock:
                         for record_path in worker['records']:
-                            completed_records.add(record_path)
-                            errors_by_record.setdefault(record_path,[]).append(message)
+                            completed_records_add(record_path)
+                            errors_by_record_setdefault(record_path,[]).append(message)
                         update_progress_locked()
 
             while any(
