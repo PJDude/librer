@@ -222,7 +222,7 @@ cfg_defaults={
     CFG_KEY_SINGLE_DEVICE:True,
     CFG_KEY_CDE_SETTINGS:[],
     CFG_KEY_DEFAULT_COMPRESSION_LEVEL:9,
-    CFG_KEY_MAX_SUBPROCESSES:min(4,max(1,cpu_count() or 1)),
+    CFG_KEY_MAX_SUBPROCESSES:max(1,cpu_count() or 1),
 
     CFG_KEY_search_range_all:False,
     CFG_KEY_SEARCH_TYPE_FOLDERS:True,
@@ -535,7 +535,11 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
         self.cfg = Config(DATA_DIR)
         self.cfg.read()
         self.cfg_get=self.cfg.get
-        langs.set( self.cfg_get(CFG_LANG) )
+        configured_language=self.cfg_get(CFG_LANG)
+        if configured_language=='Português (Brasil)':
+            configured_language='Português'
+            self.cfg.set(CFG_LANG,configured_language)
+        langs.set(configured_language)
 
         self.cwd=cwd
 
@@ -579,6 +583,7 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
             self_main.geometry('1024x768')
 
         self_ico = self.ico = { img:PhotoImage(data = img_data) for img,img_data in librer_image.items() }
+        self.ico_save = self_ico.get('save', self_ico['record_export'])
 
         self.hg_index = 0
         hg_indices=('01','02','03','04','05','06','07','08', '11','12','13','14','15','16','17','18', '21','22','23','24','25','26','27','28', '31','32','33','34','35','36','37','38',)
@@ -750,6 +755,8 @@ class Gui(GuiDialogsMixin, GuiImportActionsMixin, GuiNavigationMixin, GuiRecords
 
         style_configure("TButton",anchor="center",background=self.bg_color,foreground='black',font='TkDefaultFont',padding=(4,1),borderwidth=1)
         style_map("TButton",background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)],relief=[('disabled',"flat"),('',"raised")],foreground=[('disabled',"gray"),('!disabled','black')])
+        style_configure("Icon.TButton",anchor="center",background=self.bg_color,foreground='black',font='TkDefaultFont',padding=2,borderwidth=1,relief='raised')
+        style_map("Icon.TButton",background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)],relief=[('pressed','sunken'),('disabled','raised'),('',"raised")],foreground=[('disabled',"gray"),('!disabled','black')])
         style_configure("Toolbutton",background=self.bg_color,foreground='black',font='TkDefaultFont',padding=1)
         style_map("Toolbutton",background=[('disabled',self.bg_color),('pressed',self.bg_color),('active',self.bg_color),('',self.bg_color)],foreground=[('disabled',"gray"),('!disabled','black')])
 

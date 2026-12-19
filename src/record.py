@@ -62,11 +62,14 @@ from text import LANGUAGES
 
 _cli_languages=LANGUAGES()
 _language_hint=environ.get('LIBRER_LANGUAGE') or getlocale()[0] or ''
-_language_code=_language_hint.replace('-','_').split('_',1)[0].lower()
+_language_code=_language_hint.split('.',1)[0].replace('-','_').casefold()
+_language_base_code=_language_code.split('_',1)[0]
 for _language_name,_supported_code in _cli_languages.lang_dict.items():
+    _supported_code=_supported_code.replace('-','_').casefold()
     if (
         _language_hint.casefold().startswith(_language_name.casefold())
         or _language_code==_supported_code
+        or _language_base_code==_supported_code.split('_',1)[0]
     ):
         _cli_languages.set(_language_name)
         break

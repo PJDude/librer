@@ -395,8 +395,6 @@ class GuiNavigationMixin:
         self.store_text_dialog_fields(self.text_dialog_on_search)
 
     def close_search_dialog(self):
-        if self.search_in_progress or self.block_processing_stack:
-            return
         self.save_search_dialog_configuration(write=True)
         self.search_dialog.hide()
         self.search_dialog_shown=False
@@ -664,6 +662,13 @@ class GuiNavigationMixin:
     def _show_search_results(self):
         self.status(STR('Building search results...'),do_log=False)
         results_dialog = self.get_search_results_dialog()
+
+        def show_results_dialog():
+            if results_dialog.widget.state()=='withdrawn':
+                results_dialog.show(wait=False)
+            else:
+                results_dialog.activate()
+
         children=self.results_tree.get_children()
         if children:
             self.results_tree.delete(*children)
@@ -672,7 +677,7 @@ class GuiNavigationMixin:
             results_dialog.info_label.configure(
                 text=STR('Number of items exceeded 100 000.')
             )
-            results_dialog.show(wait=False)
+            show_results_dialog()
             return
 
         if not self.results_tree.get_children():
@@ -716,7 +721,7 @@ class GuiNavigationMixin:
                 info_text=STR('No results matching search criteria.')
             results_dialog.info_label.configure(text=info_text)
 
-        results_dialog.show(wait=False)
+        show_results_dialog()
     def search_parameter_keypress(self,event):
         if self.search_in_progress:
             return 'break'
@@ -904,6 +909,7 @@ class GuiNavigationMixin:
         if self.search_in_progress:
             return
 
+        self._search_results_dialog_close_requested=False
         self.search_params_changed=True
         self.search_in_progress=True
         self.search_completed=False
@@ -935,7 +941,10 @@ class GuiNavigationMixin:
             self._show_search_results()
             if self.any_valid_search_results and self.cfg.get(CFG_KEY_SELECT_SEARCH_RESULT):
                 self.select_search_result(1)
-            self.search_results_dialog.activate()
+            if self._search_results_dialog_close_requested:
+                self.search_results_dialog.hide()
+            else:
+                self.search_results_dialog.activate()
         return result
 
     def _execute_search(self):

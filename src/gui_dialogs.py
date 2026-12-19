@@ -184,17 +184,21 @@ class GuiDialogsMixin:
             self.text_info_dialog.default_action=None
             self.text_info_dialog.focus=self.text_info_dialog.copy_button
             self.text_info_dialog.debug_save_button=Button(
-                self.text_info_dialog.area_buttons,
-                text=STR('Debug save'),
-                width=14,
+                self.text_info_dialog.area_buttons_edge,
+                image=self.ico_save,
+                style='Icon.TButton',
+                padding=2,
                 command=self.record_debug_save,
             )
             self.text_info_dialog.debug_save_button.pack(
-                side='left',
-                anchor='w',
+                side='right',
+                anchor='e',
                 padx=2,
-                pady=5,
-                fill='both',
+                pady=2,
+            )
+            self.widget_tooltip(
+                self.text_info_dialog.debug_save_button,
+                STR('Debug save'),
             )
             self.text_info_dialog.debug_record=None
             self.text_info_dialog.debug_save_button.configure(state='disabled')
@@ -230,17 +234,21 @@ class GuiDialogsMixin:
             self.text_custom_data_dialog.text_search_entry.configure(width=9)
             self.text_custom_data_dialog.text_search_info_label.configure(width=5)
             self.text_custom_data_dialog.source_info_button=Button(
-                self.text_custom_data_dialog.area_buttons,
-                text=STR('Source details'),
-                width=14,
+                self.text_custom_data_dialog.area_buttons_edge,
+                image=self.ico_info,
+                style='Icon.TButton',
+                padding=2,
                 command=self.show_custom_data_source_info,
             )
             self.text_custom_data_dialog.source_info_button.pack(
                 side='right',
-                anchor='w',
+                anchor='e',
                 padx=2,
-                pady=5,
-                fill='both',
+                pady=2,
+            )
+            self.widget_tooltip(
+                self.text_custom_data_dialog.source_info_button,
+                STR('Source details'),
             )
             self.text_custom_data_dialog.source_info_button.configure(state='disabled')
             self.text_custom_data_dialog.area_dummy.grid_remove()
@@ -615,6 +623,8 @@ class GuiDialogsMixin:
             text='',
             compound='image',
             width=0,
+            style='Icon.TButton',
+            padding=2,
         )
         dialog.copy_message_title=STR('Copy')
         dialog.copy_message_text=STR('Copied to clipboard.')
@@ -1101,7 +1111,60 @@ class GuiDialogsMixin:
             language_label.grid(row=0,column=0,sticky='w',padx=4,pady=4)
 
             self.lang_var = StringVar()
-            self.lang_cb = Combobox(language_frame,values=list(langs.lang_dict.keys()),textvariable=self.lang_var,state='readonly',width=16)
+            language_labels = {code: name for name, code in langs.lang_dict.items()}
+            european_language_codes = [
+                ('Armenian', 'hy'),
+                ('Belarusian', 'be'),
+                ('Bulgarian', 'bg'),
+                ('Czech', 'cs'),
+                ('Danish', 'da'),
+                ('Dutch', 'nl'),
+                ('Estonian', 'et'),
+                ('Finnish', 'fi'),
+                ('French', 'fr'),
+                ('German', 'de'),
+                ('Greek', 'el'),
+                ('Hungarian', 'hu'),
+                ('Italian', 'it'),
+                ('Lithuanian', 'lt'),
+                ('Norwegian', 'no'),
+                ('Portuguese', 'pt_BR'),
+                ('Romanian', 'ro'),
+                ('Russian', 'ru'),
+                ('Slovak', 'sk'),
+                ('Spanish', 'es'),
+                ('Swedish', 'sv'),
+                ('Turkish', 'tr'),
+                ('Ukrainian', 'uk'),
+            ]
+            other_language_codes = [
+                ('Arabic', 'ar'),
+                ('Bengali', 'bn'),
+                ('Chinese (Simplified)', 'zh_CN'),
+                ('Hindi', 'hi'),
+                ('Indonesian', 'id'),
+                ('Japanese', 'ja'),
+                ('Korean', 'ko'),
+                ('Persian', 'fa'),
+                ('Thai', 'th'),
+                ('Urdu', 'ur'),
+                ('Vietnamese', 'vi'),
+            ]
+            language_names = ['Polski', 'English']
+            language_names.extend(
+                language_labels[code] for _, code in sorted(european_language_codes)
+            )
+            language_names.extend(
+                language_labels[code] for _, code in sorted(other_language_codes)
+            )
+            language_width=max(16,max(map(len,language_names)))
+            self.lang_cb = Combobox(
+                language_frame,
+                values=language_names,
+                textvariable=self.lang_var,
+                state='readonly',
+                width=language_width,
+            )
             self.lang_cb.grid(row=0,column=1,sticky='ew',padx=4,pady=4)
             self.lang_cb.bind('<<ComboboxSelected>>', self.settings_language_preview)
             language_tooltip=STR('Choose the language used by the interface.')
@@ -2003,43 +2066,54 @@ class GuiDialogsMixin:
 
             ##############
 
-            sfdma = self.search_dialog.area_main
+            self.search_dialog.search_scroll_frame=SFrame(
+                self.search_dialog.area_main,
+                bg=self.bg_color,
+            )
+            self.search_dialog.search_scroll_frame.grid(
+                row=0,
+                column=0,
+                sticky='nsew',
+            )
+            self.search_dialog.area_main.grid_rowconfigure(0,weight=1)
+            self.search_dialog.area_main.grid_columnconfigure(0,weight=1)
+            sfdma=self.search_dialog.search_scroll_frame.frame()
 
-            (search_range_frame := LabelFrame(sfdma,text=STR('Search range'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=0,column=0,sticky='news',padx=4,pady=4)
+            (search_range_frame := LabelFrame(sfdma,text=STR('Search range'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=0,column=0,sticky='news',padx=2,pady=2)
             self.search_range_cb1 = Radiobutton(search_range_frame,text=' ' + STR('Selected record / group'),variable=self.search_range_all,value=False,command=self.search_parameters_changed)
-            self.search_range_cb1.grid(row=0, column=0, sticky='news',padx=4,pady=4)
+            self.search_range_cb1.grid(row=0, column=0, sticky='news',padx=2,pady=2)
 
             search_range_cb2 = Radiobutton(search_range_frame,text=' ' + STR('All records'),variable=self.search_range_all,value=True,command=self.search_parameters_changed)
-            search_range_cb2.grid(row=0, column=1, sticky='news',padx=4,pady=4)
+            search_range_cb2.grid(row=0, column=1, sticky='news',padx=2,pady=2)
 
             search_range_frame.grid_columnconfigure( 0, weight=1)
             search_range_frame.grid_columnconfigure( 1, weight=1)
 
-            (type_frame := LabelFrame(sfdma,text=STR('Kind'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=1,column=0,sticky='news',padx=4,pady=4)
+            (type_frame := LabelFrame(sfdma,text=STR('Kind'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=1,column=0,sticky='news',padx=2,pady=2)
             self.search_type_folders_cb = Checkbutton(type_frame,text=' ' + STR('Folders'),variable=self.search_type_folders_var,command=lambda : self.search_parameters_changed('folders'))
-            self.search_type_folders_cb.grid(row=0, column=0, sticky='news',padx=4,pady=4)
+            self.search_type_folders_cb.grid(row=0, column=0, sticky='news',padx=2,pady=2)
 
             search_type_files_cb = Checkbutton(type_frame,text=' ' + STR('Files'),variable=self.search_type_files_var,command=lambda : self.search_parameters_changed('files'))
-            search_type_files_cb.grid(row=1, column=0, sticky='news',padx=4,pady=4)
+            search_type_files_cb.grid(row=1, column=0, sticky='news',padx=2,pady=2)
 
             type_frame.grid_columnconfigure( 0, weight=1)
 
-            (search_filename_frame := LabelFrame(sfdma,text=STR('Path'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=2,column=0,sticky='news',padx=4,pady=4)
+            (search_filename_frame := LabelFrame(sfdma,text=STR('Path'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=2,column=0,sticky='news',padx=2,pady=2)
 
             r_dont = Radiobutton(search_filename_frame,text= ' ' + STR("Don't use this criterion"),variable=self.search_filename_search_kind_var,value='dont',command=self.search_parameters_changed,width=30)
-            r_dont.grid(row=0, column=0, sticky='news',padx=4,pady=4)
+            r_dont.grid(row=0, column=0, sticky='news',padx=2,pady=2)
 
             #Radiobutton(search_filename_frame,text="files with error on access",variable=self.search_filename_search_kind_var,value='error',command=self.search_parameters_changed)
             #.grid(row=1, column=0, sticky='news',padx=4,pady=4)
 
             regexp_radio_name=Radiobutton(search_filename_frame,text=' ' + STR("By regular expression"),variable=self.search_filename_search_kind_var,value='regexp',command=self.search_parameters_changed)
-            regexp_radio_name.grid(row=2, column=0, sticky='news',padx=4,pady=4)
+            regexp_radio_name.grid(row=2, column=0, sticky='news',padx=2,pady=2)
 
             glob_radio_name=Radiobutton(search_filename_frame,text=' ' + STR("By glob pattern"),variable=self.search_filename_search_kind_var,value='glob',command=self.search_parameters_changed)
-            glob_radio_name.grid(row=3, column=0, sticky='news',padx=4,pady=4)
+            glob_radio_name.grid(row=3, column=0, sticky='news',padx=2,pady=2)
 
             fuzzy_radio_name=Radiobutton(search_filename_frame,text=' ' + STR("By fuzzy match"),variable=self.search_filename_search_kind_var,value='fuzzy',command=self.search_parameters_changed)
-            fuzzy_radio_name.grid(row=4, column=0, sticky='news',padx=4,pady=4)
+            fuzzy_radio_name.grid(row=4, column=0, sticky='news',padx=2,pady=2)
 
             regexp_tooltip = STR("Regular expression") + "\n"
             regexp_tooltip_name = STR('Checked on the file or folder name.')
@@ -2061,17 +2135,17 @@ class GuiDialogsMixin:
             self.search_filename_glob_entry.bind("<KeyRelease>", self.search_parameter_keypress)
             self.search_filename_fuzz_entry.bind("<KeyRelease>", self.search_parameter_keypress)
 
-            self.search_filename_regexp_entry.grid(row=2, column=1, sticky='we',padx=4,pady=4)
-            self.search_filename_glob_entry.grid(row=3, column=1, sticky='we',padx=4,pady=4)
-            self.search_filename_fuzz_entry.grid(row=4, column=1, sticky='we',padx=4,pady=4)
+            self.search_filename_regexp_entry.grid(row=2, column=1, sticky='we',padx=2,pady=2)
+            self.search_filename_glob_entry.grid(row=3, column=1, sticky='we',padx=2,pady=2)
+            self.search_filename_fuzz_entry.grid(row=4, column=1, sticky='we',padx=2,pady=2)
 
             self.search_filename_case_sens_cb = Checkbutton(search_filename_frame,text=' ' + STR('Case sensitive'),variable=self.search_name_case_sens_var,command=self.search_parameters_changed)
-            self.search_filename_case_sens_cb.grid(row=3, column=2, sticky='wens',padx=4,pady=4,columnspan=2)
+            self.search_filename_case_sens_cb.grid(row=3, column=2, sticky='wens',padx=2,pady=2,columnspan=2)
 
             self.search_filename_fuzzy_threshold_lab = Label(search_filename_frame,text=' ' + STR('Threshold:'),bg=self.bg_color,anchor='e')
             self.search_filename_fuzzy_threshold_entry = Entry(search_filename_frame,textvariable=self.search_name_fuzzy_threshold)
-            self.search_filename_fuzzy_threshold_lab.grid(row=4, column=2, sticky='wens',padx=4,pady=4)
-            self.search_filename_fuzzy_threshold_entry.grid(row=4, column=3, sticky='wens',padx=4,pady=4)
+            self.search_filename_fuzzy_threshold_lab.grid(row=4, column=2, sticky='wens',padx=2,pady=2)
+            self.search_filename_fuzzy_threshold_entry.grid(row=4, column=3, sticky='wens',padx=2,pady=2)
 
             self.search_filename_fuzzy_threshold_entry.bind("<KeyRelease>", self.search_parameter_keypress)
 
@@ -2086,34 +2160,34 @@ class GuiDialogsMixin:
 
             search_filename_frame.grid_columnconfigure( 1, weight=1)
 
-            (search_cd_frame := LabelFrame(sfdma,text=STR('Custom Data'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=3,column=0,sticky='news',padx=4,pady=4)
+            (search_cd_frame := LabelFrame(sfdma,text=STR('Custom Data'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=3,column=0,sticky='news',padx=2,pady=2)
 
             r_dont2 = Radiobutton(search_cd_frame,text=' ' + STR("Don't use this criterion"),variable=self.search_cd_search_kind_var,value='dont',command=self.search_parameters_changed,width=30)
-            r_dont2.grid(row=0, column=0, sticky='news',padx=4,pady=4)
+            r_dont2.grid(row=0, column=0, sticky='news',padx=2,pady=2)
 
             r_without = Radiobutton(search_cd_frame,text=' ' + STR("No Custom Data"),variable=self.search_cd_search_kind_var,value='without',command=self.search_parameters_changed)
-            r_without.grid(row=1, column=0, sticky='news',padx=4,pady=4)
+            r_without.grid(row=1, column=0, sticky='news',padx=2,pady=2)
 
             r_correct = Radiobutton(search_cd_frame,text=' ' + STR("Any correct Custom Data"),variable=self.search_cd_search_kind_var,value='any',command=self.search_parameters_changed)
-            r_correct.grid(row=2, column=0, sticky='news',padx=4,pady=4)
+            r_correct.grid(row=2, column=0, sticky='news',padx=2,pady=2)
 
             r_error = Radiobutton(search_cd_frame,text=' ' + STR("Error on CD extraction"),variable=self.search_cd_search_kind_var,value='error',command=self.search_parameters_changed)
-            r_error.grid(row=3, column=0, sticky='news',padx=4,pady=4)
+            r_error.grid(row=3, column=0, sticky='news',padx=2,pady=2)
 
             r_error_empty = Radiobutton(search_cd_frame,text=' ' + STR("No CD extracted (empty value)"),variable=self.search_cd_search_kind_var,value='empty',command=self.search_parameters_changed)
-            r_error_empty.grid(row=4, column=0, sticky='news',padx=4,pady=4)
+            r_error_empty.grid(row=4, column=0, sticky='news',padx=2,pady=2)
 
             r_error_empty = Radiobutton(search_cd_frame,text=' ' + STR("CD extraction aborted"),variable=self.search_cd_search_kind_var,value='aborted',command=self.search_parameters_changed)
-            r_error_empty.grid(row=5, column=0, sticky='news',padx=4,pady=4)
+            r_error_empty.grid(row=5, column=0, sticky='news',padx=2,pady=2)
 
             regexp_radio_cd = Radiobutton(search_cd_frame,text=' ' + STR("By regular expression"),variable=self.search_cd_search_kind_var,value='regexp',command=self.search_parameters_changed)
-            regexp_radio_cd.grid(row=6, column=0, sticky='news',padx=4,pady=4)
+            regexp_radio_cd.grid(row=6, column=0, sticky='news',padx=2,pady=2)
 
             glob_radio_cd = Radiobutton(search_cd_frame,text=' ' + STR("By glob pattern"),variable=self.search_cd_search_kind_var,value='glob',command=self.search_parameters_changed)
-            glob_radio_cd.grid(row=7, column=0, sticky='news',padx=4,pady=4)
+            glob_radio_cd.grid(row=7, column=0, sticky='news',padx=2,pady=2)
 
             fuzzy_radio_cd = Radiobutton(search_cd_frame,text=' ' + STR("By fuzzy match"),variable=self.search_cd_search_kind_var,value='fuzzy',command=self.search_parameters_changed)
-            fuzzy_radio_cd.grid(row=8, column=0, sticky='news',padx=4,pady=4)
+            fuzzy_radio_cd.grid(row=8, column=0, sticky='news',padx=2,pady=2)
 
             self.search_cd_regexp_entry = Entry(search_cd_frame,textvariable=self.search_cd_regexp_var,validate="key")
             self.search_cd_glob_entry = Entry(search_cd_frame,textvariable=self.search_cd_glob_var,validate="key")
@@ -2123,17 +2197,17 @@ class GuiDialogsMixin:
             self.search_cd_glob_entry.bind("<KeyRelease>", self.search_parameter_keypress)
             self.search_cd_fuzz_entry.bind("<KeyRelease>", self.search_parameter_keypress)
 
-            self.search_cd_regexp_entry.grid(row=6, column=1, sticky='we',padx=4,pady=4)
-            self.search_cd_glob_entry.grid(row=7, column=1, sticky='we',padx=4,pady=4)
-            self.search_cd_fuzz_entry.grid(row=8, column=1, sticky='we',padx=4,pady=4)
+            self.search_cd_regexp_entry.grid(row=6, column=1, sticky='we',padx=2,pady=2)
+            self.search_cd_glob_entry.grid(row=7, column=1, sticky='we',padx=2,pady=2)
+            self.search_cd_fuzz_entry.grid(row=8, column=1, sticky='we',padx=2,pady=2)
 
             self.cd_case_sens_cb = Checkbutton(search_cd_frame,text=' ' + STR('Case sensitive'),variable=self.search_cd_case_sens_var,command=self.search_parameters_changed)
-            self.cd_case_sens_cb.grid(row=7, column=2, sticky='wens',padx=4,pady=4,columnspan=2)
+            self.cd_case_sens_cb.grid(row=7, column=2, sticky='wens',padx=2,pady=2,columnspan=2)
 
             self.search_cd_fuzzy_threshold_lab = Label(search_cd_frame,text=' ' + STR('Threshold:'),bg=self.bg_color,anchor='e')
             self.search_cd_fuzzy_threshold_entry = Entry(search_cd_frame,textvariable=self.search_cd_fuzzy_threshold)
-            self.search_cd_fuzzy_threshold_lab.grid(row=8, column=2, sticky='wens',padx=4,pady=4)
-            self.search_cd_fuzzy_threshold_entry.grid(row=8, column=3, sticky='wens',padx=4,pady=4)
+            self.search_cd_fuzzy_threshold_lab.grid(row=8, column=2, sticky='wens',padx=2,pady=2)
+            self.search_cd_fuzzy_threshold_entry.grid(row=8, column=3, sticky='wens',padx=2,pady=2)
 
             self.search_cd_fuzzy_threshold_entry.bind("<KeyRelease>", self.search_parameter_keypress)
 
@@ -2148,18 +2222,18 @@ class GuiDialogsMixin:
 
             search_cd_frame.grid_columnconfigure(1, weight=1)
 
-            (search_size_frame := LabelFrame(sfdma,text=STR('File size'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=4,column=0,sticky='news',padx=4,pady=4)
+            (search_size_frame := LabelFrame(sfdma,text=STR('File size'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=4,column=0,sticky='news',padx=2,pady=2)
             search_size_frame.grid_columnconfigure((0,1,2,3), weight=1)
 
             self.search_size_min_label=Label(search_size_frame,text='min: ',bg=self.bg_color,anchor='e',relief='flat',bd=2)
-            self.search_size_min_label.grid(row=0, column=0, sticky='we',padx=4,pady=4)
+            self.search_size_min_label.grid(row=0, column=0, sticky='we',padx=2,pady=2)
             self.search_size_max_label=Label(search_size_frame,text='max: ',bg=self.bg_color,anchor='e',relief='flat',bd=2)
-            self.search_size_max_label.grid(row=0, column=2, sticky='we',padx=4,pady=4)
+            self.search_size_max_label.grid(row=0, column=2, sticky='we',padx=2,pady=2)
 
             self.search_size_min_entry=Entry(search_size_frame,textvariable=self.search_size_min_var)
-            self.search_size_min_entry.grid(row=0, column=1, sticky='we',padx=4,pady=4)
+            self.search_size_min_entry.grid(row=0, column=1, sticky='we',padx=2,pady=2)
             self.search_size_max_entry=Entry(search_size_frame,textvariable=self.search_size_max_var)
-            self.search_size_max_entry.grid(row=0, column=3, sticky='we',padx=4,pady=4)
+            self.search_size_max_entry.grid(row=0, column=3, sticky='we',padx=2,pady=2)
 
             self.search_size_min_entry.bind("<KeyRelease>", self.search_parameter_keypress)
             self.search_size_max_entry.bind("<KeyRelease>", self.search_parameter_keypress)
@@ -2170,18 +2244,18 @@ class GuiDialogsMixin:
             self.widget_tooltip(self.search_size_max_entry,size_tooltip)
             self.widget_tooltip(self.search_size_max_label,size_tooltip)
 
-            (search_modtime_frame := LabelFrame(sfdma,text=STR('File last modification time'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=5,column=0,sticky='news',padx=4,pady=4)
+            (search_modtime_frame := LabelFrame(sfdma,text=STR('File last modification time'),bd=2,bg=self.bg_color,takefocus=False)).grid(row=5,column=0,sticky='news',padx=2,pady=2)
             search_modtime_frame.grid_columnconfigure((0,1,2,3), weight=1)
 
             self.search_modtime_min_label=Label(search_modtime_frame,text='min: ',bg=self.bg_color,anchor='e',relief='flat',bd=2)
-            self.search_modtime_min_label.grid(row=0, column=0, sticky='we',padx=4,pady=4)
+            self.search_modtime_min_label.grid(row=0, column=0, sticky='we',padx=2,pady=2)
             self.search_modtime_max_label=Label(search_modtime_frame,text='max: ',bg=self.bg_color,anchor='e',relief='flat',bd=2)
-            self.search_modtime_max_label.grid(row=0, column=2, sticky='we',padx=4,pady=4)
+            self.search_modtime_max_label.grid(row=0, column=2, sticky='we',padx=2,pady=2)
 
             self.search_modtime_min_entry=Entry(search_modtime_frame,textvariable=self.search_modtime_min_var)
-            self.search_modtime_min_entry.grid(row=0, column=1, sticky='we',padx=4,pady=4)
+            self.search_modtime_min_entry.grid(row=0, column=1, sticky='we',padx=2,pady=2)
             self.search_modtime_max_entry=Entry(search_modtime_frame,textvariable=self.search_modtime_max_var)
-            self.search_modtime_max_entry.grid(row=0, column=3, sticky='we',padx=4,pady=4)
+            self.search_modtime_max_entry.grid(row=0, column=3, sticky='we',padx=2,pady=2)
 
             self.search_modtime_min_entry.bind("<KeyRelease>", self.search_parameter_keypress)
             self.search_modtime_max_entry.bind("<KeyRelease>", self.search_parameter_keypress)
@@ -2192,11 +2266,25 @@ class GuiDialogsMixin:
             self.widget_tooltip(self.search_modtime_max_entry,time_toltip)
             self.widget_tooltip(self.search_modtime_max_label,time_toltip)
 
-            self.search_butt = Button(self.search_dialog.area_buttons, text=STR('Search'), width=14, command=self.run_search )
-            self.search_butt.pack(side='left', anchor='n',padx=5,pady=5)
+            self.search_butt = Button(
+                self.search_dialog.area_buttons,
+                image=self.ico_search,
+                style='Icon.TButton',
+                padding=(8,2),
+                command=self.run_search,
+            )
+            self.search_butt.pack(side='left',anchor='n',padx=5,pady=(2,10))
+            self.widget_tooltip(self.search_butt,STR('Search'))
             self.search_dialog.default_action=self.search_butt.invoke
-            self.search_show_butt = Button(self.search_dialog.area_buttons, text=STR('Show search results'), width=18, command=self.show_search_results)
-            self.search_show_butt.pack(side='left', anchor='n',padx=5,pady=5)
+            self.search_show_butt = Button(
+                self.search_dialog.area_buttons,
+                image=self.ico.get('show',self.ico_open),
+                style='Icon.TButton',
+                padding=2,
+                command=self.show_search_results,
+            )
+            self.search_show_butt.pack(side='left',anchor='n',padx=2,pady=(2,10))
+            self.widget_tooltip(self.search_show_butt,STR('Show search results'))
 
             sfdma.grid_rowconfigure(6, weight=1)
             sfdma.grid_columnconfigure(0, weight=1)
@@ -2297,15 +2385,23 @@ class GuiDialogsMixin:
             self.search_results_dialog.area_main.grid_rowconfigure(0,weight=1)
 
             self.results_clear_button=Button(
-                buttonsframe,text=STR('Clear results'),width=14,
+                buttonsframe,
+                image=self.ico['delete'],
+                style='Icon.TButton',
+                padding=2,
                 command=self.clear_search_results_dialog,
             )
-            self.results_clear_button.pack(side='left',anchor='n',padx=5,pady=5)
+            self.results_clear_button.pack(side='left',anchor='n',padx=2,pady=2)
+            self.widget_tooltip(self.results_clear_button,STR('Clear results'))
             self.results_save_button=Button(
-                buttonsframe,text=STR('Save results'),width=14,
+                buttonsframe,
+                image=self.ico_save,
+                style='Icon.TButton',
+                padding=2,
                 command=self.save_search_results,
             )
-            self.results_save_button.pack(side='left',anchor='n',padx=5,pady=5)
+            self.results_save_button.pack(side='left',anchor='n',padx=2,pady=2)
+            self.widget_tooltip(self.results_save_button,STR('Save results'))
 
             self.search_results_dialog.info_label=Label(self.search_results_dialog.area_main,text='',anchor='w',relief='ridge')
             self.search_results_dialog.info_label.grid(row=1,column=0,sticky='news',padx=4,pady=(4,2))
@@ -2364,10 +2460,10 @@ class GuiDialogsMixin:
         self.clear_search_results()
         self._show_search_results()
     def close_search_results_dialog(self):
-        if self.search_in_progress or self.block_processing_stack:
-            return
         dialog = getattr(self, 'search_results_dialog', None)
         if dialog is not None:
+            if self.search_in_progress:
+                self._search_results_dialog_close_requested=True
             self.save_search_dialog_configuration(write=True)
             dialog.hide()
     def _about_animation_colors(self):

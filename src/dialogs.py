@@ -768,22 +768,42 @@ class TextDialogInfo(GenericDialog):
         self.area_main.grid_columnconfigure(0, weight=1)
 
         self.cancel_button=Button(self.area_buttons, text='Close', width=14, command=super().hide )
-        self.cancel_button.pack(side='right', anchor='e',padx=2,pady=5,fill='both')
         self.default_action=self.cancel_button.invoke
 
-        self.copy_button=Button(self.area_buttons, text='Copy', width=14, command=self.clip_copy_message )
-        self.copy_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
+        self.area_buttons_edge=Frame(self.area_buttons_all,bg=self.bg_color)
+        self.area_buttons_edge.grid(row=0,column=6,sticky='e')
+        self.area_buttons_all.grid_columnconfigure(6, weight=1)
+        self.copy_button=Button(
+            self.area_buttons_edge,
+            text='Copy',
+            width=14,
+            style='Icon.TButton',
+            padding=2,
+            command=self.clip_copy_message,
+        )
+        self.copy_button.pack(side='right',padx=2,pady=2)
+        self.cancel_button.pack(side='right', anchor='e',padx=2,pady=5,fill='both')
 
-        self.text_search_next_button=Button(self.area_mark, command=lambda : self.navigate_text_search_matches(1), width=1)
-        self.text_search_next_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
+        self.text_search_next_button=Button(
+            self.area_mark,
+            command=lambda : self.navigate_text_search_matches(1),
+            style='Icon.TButton',
+            padding=2,
+        )
+        self.text_search_next_button.pack(side='right',padx=2,pady=2)
 
         self.text_search_info_var=StringVar()
         self.text_search_info_var.set('-/-')
         self.text_search_info_label=Label(self.area_mark, textvariable=self.text_search_info_var, width=8,relief='groove',bd=2,bg=self.bg_color)
         self.text_search_info_label.pack(side='right', anchor='w',padx=2,pady=5,expand=1,fill='both')
 
-        self.text_search_prev_button=Button(self.area_mark, command=lambda : self.navigate_text_search_matches(-1), width=1)
-        self.text_search_prev_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
+        self.text_search_prev_button=Button(
+            self.area_mark,
+            command=lambda : self.navigate_text_search_matches(-1),
+            style='Icon.TButton',
+            padding=2,
+        )
+        self.text_search_prev_button.pack(side='right',padx=2,pady=2)
 
         self.text_search_case_sensitive_var=BooleanVar()
         self.text_search_case_sensitive_checkbutton=Checkbutton(self.area_mark,text='C.S.',variable=self.text_search_case_sensitive_var, command=lambda : self.update_text_search_matches() )
